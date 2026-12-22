@@ -1,0 +1,97 @@
+# Lifeboard
+
+A personal life dashboard for one person. It covers work, study, fitness, food, sleep and mind, with habits and streaks, tasks with timers and reminders, a focus timer, a study plan, year goals, a health log, email reminders, and a Figma-style vision board.
+
+Built with Next.js 16 (App Router), React 19, Tailwind v4, Drizzle ORM on **Neon Postgres**, SWR (optimistic updates), GSAP, and [Hairline](https://github.com/lucasmarkes/hairline) isometric figures. It deploys to **Vercel** on the free tier.
+
+## What's inside
+
+| Page | What it does |
+| --- | --- |
+| **Today** | KPI tiles (XP, completion, streak, habits done), a life-balance radar (8 areas, this week vs last week vs 30 days), progress rings, today's checklist, streak calendar, monthly heatmap, tasks, upcoming items, year goals vs pace |
+| **Habits** | Check-offs and counters (glasses, meals…), per-area grouping, a 26-week heatmap per habit, week grid, reminders per habit |
+| **Tasks** | List and board views (drag between columns), priority, due time, timer length, reminder offset (in-app and/or email), sub-checklists, one-click focus timer |
+| **Focus timer** | Pomodoro, countdown and stopwatch. Linked to a task or study track; survives reloads; every session is logged |
+| **Study plan** | Tracks with topics (todo → learning → review → done), weekly hours, a spaced review queue |
+| **Year goals** | Goals per area with quarterly milestones, progress vs the year's pace |
+| **Health** | Sleep, water, steps, workout, meals and protein, mood and energy. Autosaves; 14-day charts |
+| **Vision board** | Infinite canvas: notes, text, images (drop, paste or upload), stickers, sections, bound arrows, freehand pen; zoom, pan, multi-select, undo. Everything is saved to the database |
+| **Reminders** | One-off, daily, weekday, weekly and hourly reminders, delivered by in-app toast, desktop notification and email |
+| **Playbook** | A research-based weekday routine for a software engineer (adds blocks as reminders in one click) and a weekly review |
+| **Settings** | Profile, timezone, email and morning digest, targets, JSON export |
+
+Press `⌘K` / `Ctrl K` anywhere for the command palette. The board has Figma-style shortcuts: `V H N T R A P S I`, `Space`-drag, `Ctrl`+scroll to zoom, `Ctrl Z/Y/D`, and `[`/`]` to change order.
+
+## Run locally
+
+```bash
+npm install
+```
+
+```bash
+npm run dev
+```
+
+Open http://localhost:3000. No database or keys are needed locally: an embedded Postgres (PGlite) is created in `./.pglite` and seeded with starter habits, tasks, goals and a board. Sign-in is off while `APP_PASSWORD` is empty.
+
+To see the charts filled in, load 45 days of sample history (development only):
+
+```bash
+curl -X POST http://localhost:3000/api/dev/demo
+```
+
+## Deploy (Neon + Vercel)
+
+1. **Neon.** Create a project at [neon.tech](https://neon.tech), then copy the **pooled** connection string.
+2. **GitHub.** Push this folder to your repository.
+3. **Vercel.** Import the repository at [vercel.com/new](https://vercel.com/new) and add the environment variables from [`.env.example`](./.env.example). At minimum set `DATABASE_URL`, `APP_PASSWORD`, `AUTH_SECRET`, `CRON_SECRET`, `APP_URL` and one email provider.
+4. **Deploy.** `npm run build` runs the database migrations (`scripts/migrate.mjs`) before `next build`, so the tables are created on the first deploy.
+5. Open the site, sign in with your passcode, go to **Settings**, set your email and timezone, and press **Send test email**.
+
+## Email reminders (free)
+
+Choose one provider:
+
+- **Resend** (recommended): free for 3,000 emails a month. Create an API key and set `RESEND_API_KEY`. Without a verified domain, emails can only go to your own Resend account address, sent from `onboarding@resend.dev`.
+- **Gmail SMTP**: turn on 2-step verification, create an [App Password](https://myaccount.google.com/apppasswords), then set:
+  - `SMTP_HOST=smtp.gmail.com`
+  - `SMTP_PORT=465`
+  - `SMTP_USER=you@gmail.com`
+  - `SMTP_PASS=<app password>`
+
+### Making reminders fire on time
+
+The scheduler is one idempotent endpoint, `/api/cron/tick`. It can be called often and from several places without sending anything twice. Three callers keep it running:
+
+1. **Vercel Cron.** Runs daily (the Hobby plan allows one a day; see `vercel.json`) and sends the morning digest.
+2. **cron-job.org (free, every 5 minutes).** This is what makes timed reminders punctual while the app is closed. Create a job with:
+   - URL: `https://your-app.vercel.app/api/cron/tick`
+   - Schedule: every 5 minutes
+   - Request header: `Authorization: Bearer <CRON_SECRET>`
+3. **Any open tab.** Each open tab calls the scheduler once a minute and shows in-app toasts and desktop notifications.
+
+## Project layout
+
+```
+app/(app)/*          pages (dashboard, habits, tasks, focus, study, goals, health, board, reminders, playbook, settings)
+app/api/*            bootstrap, generic CRUD (/api/data/[resource]), habit logs, boards, assets, notifications, cron, auth
+components/          shell, UI kit, charts (radar, heatmap, rings, bars), timer, vision board canvas and stickers
+lib/db/              Drizzle schema and client (Neon over HTTP, PGlite fallback)
+lib/server/          auth, email, scheduler engine, seed data, CRUD registry
+lib/stats.ts         streaks, XP, area scores, heatmaps, goal pace
+drizzle/             SQL migrations
+.claude/skills/      design and animation skills used to build this (ui-ux-pro-max, impeccable, gsap-*, hairline-*)
+```
+
+After changing `lib/db/schema.ts`, generate a migration:
+
+```bash
+npm run db:generate
+```
+
+## Notes
+
+- **Single user.** One passcode protects the whole app. The session is a signed cookie that lasts 90 days.
+- **Images.** Uploaded images are compressed in the browser to WebP (at most 1,600 px) and stored in Postgres (`assets` table, 4 MB limit each), so there is no extra storage service to set up.
+- **Streaks.** A day counts toward your streak when at least 70% of that day's scheduled habits are done.
+- See [RESEARCH.md](./RESEARCH.md) for the research behind the routine, habits and defaults.
