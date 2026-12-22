@@ -1,7 +1,8 @@
 "use client";
+import { EmailNote } from "@/components/email-note";
 import { useMemo, useState } from "react";
 import clsx from "clsx";
-import { Plus, ChevronLeft, ChevronRight, Pencil, Flame, Trophy, Bell, Mail } from "lucide-react";
+import { Plus, ChevronLeft, ChevronRight, Pencil, Flame, Trophy, Bell } from "lucide-react";
 import { useStore, db, uid } from "@/lib/client/store";
 import { AREA_LIST, AREA_META, areaVar, buildLogMap, habitStreak, isScheduled, logKey, type LogMap } from "@/lib/stats";
 import { today as todayStr, addDays, dowOf, startOfWeek } from "@/lib/time";
@@ -187,7 +188,7 @@ function HabitDetail({ habit: h, logs, today }: { habit: Habit; logs: LogMap; to
         ))}
       </div>
       <p className="text-xs faint mt-3 flex items-center gap-3">
-        {h.reminderTime ? <span className="flex items-center gap-1"><Bell size={12} /> {h.reminderTime}{h.reminderEmail && <Mail size={12} className="ml-1" />}</span> : "No reminder"}
+        {h.reminderTime ? <span className="flex items-center gap-1"><Bell size={12} /> {h.reminderTime}</span> : "No reminder"}
         <span>{h.days.length === 7 ? "Every day" : h.days.map((d) => DOW_LONG[d].slice(0, 3)).join(", ")}</span>
       </p>
     </Card>
@@ -268,10 +269,7 @@ function HabitEditor({ habit, onClose, count }: { habit: Habit | "new" | null; o
           <Field label="Reminder" hint="Sent if the habit isn't done by then">
             <input className="input num" type="time" value={f.reminderTime ?? ""} onChange={(e) => set("reminderTime", e.target.value || null)} />
           </Field>
-          <label className="flex items-center gap-2 h-10 text-sm cursor-pointer mb-6">
-            <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={f.reminderEmail} onChange={(e) => set("reminderEmail", e.target.checked)} disabled={!f.reminderTime} />
-            Also email me
-          </label>
+          <div className="mb-7">{f.reminderTime && <EmailNote />}</div>
         </div>
       </form>
     </Sheet>

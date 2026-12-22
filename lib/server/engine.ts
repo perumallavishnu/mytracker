@@ -7,8 +7,15 @@ import { sendMail } from "./email";
 import { ensureSettings } from "./seed";
 
 const STALE_MS = 3 * 60 * 60 * 1000; // don't send reminders that are more than 3 h late
+const MAX_EMAIL_ATTEMPTS = 5; // a queued email is retried on the next ticks, then marked failed
+const EMAIL_RETRY_WINDOW_MS = 6 * 60 * 60 * 1000; // stop retrying emails older than this
+const RETRY_GAP_MS = 60 * 1000; // wait at least a minute between attempts at the same email
+const SEND_LEASE_MS = 2 * 60 * 1000; // a "sending" claim older than this was abandoned and may be retried
 
-type Fired = { title: string; body: string; href?: string | null; email: boolean; kind: string; browser?: boolean };
+type Fired = { title: string; body: string; href?: string | null; kind: string; browser?: boolean };
+
+/** Where reminder emails go: the address in Settings, else the REMINDER_EMAIL env var. */
+export const reminderRecipient = (settings: s.Settings) => settings.email.trim() || process.env.REMINDER_EMAIL?.trim() || "";
 
 /**
  * One pass of the scheduler. Safe to run concurrently (Vercel cron, an external
@@ -42,7 +49,7 @@ export async function tick(db: DB, opts: { forceDigest?: boolean } = {}) {
       .where(and(eq(s.reminders.id, r.id), eq(s.reminders.nextAt, r.nextAt)))
       .returning({ id: s.reminders.id });
     if (!claimed.length || late) continue;
-    fired.push({ title: r.title, body: r.body, href: r.href, email: r.email, kind: "reminder", browser: r.browser });
+    fired.push({ title: r.title, body: r.body, href: r.href, kind: "reminder", browser: r.browser });
   }
 
   // 2. Tasks: remind N minutes before they are due
@@ -66,7 +73,6 @@ export async function tick(db: DB, opts: { forceDigest?: boolean } = {}) {
       title: t.title,
       body: `${when}. Timer set for ${t.durationMin} min${t.checklist.length ? ` · ${t.checklist.filter((c) => !c.done).length} steps left` : ""}.`,
       href: `/tasks?focus=${t.id}`,
-      email: t.remindEmail,
       kind: "task",
     });
   }
@@ -94,7 +100,7 @@ export async function tick(db: DB, opts: { forceDigest?: boolean } = {}) {
         .where(and(eq(s.habits.id, h.id), sql`${s.habits.lastRemindedDate} is distinct from ${local.date}`))
         .returning({ id: s.habits.id });
       if (!claimed.length || done) continue;
-      fired.push({ title: h.name, body: "Still open for today. Keep the streak alive.", href: "/habits", email: h.reminderEmail, kind: "habit" });
+      fired.push({ title: h.name, body: "Still open for today. Keep the streak alive.", href: "/habits", kind: "habit" });
     }
   }
 
@@ -115,33 +121,95 @@ export async function tick(db: DB, opts: { forceDigest?: boolean } = {}) {
     }
   }
 
-  // 5. Record + deliver
+  // 5. Record every reminder, and queue an email for each one when email is on.
+  const to = reminderRecipient(settings);
+  const wantEmail = settings.emailEnabled && Boolean(to);
   for (const f of fired) {
-    let emailed = false;
-    if (f.email && settings.emailEnabled && settings.email) {
-      try {
-        emailed = await sendMail({
-          to: settings.email,
-          subject: f.title,
-          heading: f.title,
-          lines: [f.body].filter(Boolean),
-          cta: f.href ? { label: "Open Lifeboard", href: f.href } : undefined,
-        });
-      } catch (e) {
-        console.error("[tick] email failed", e);
-      }
-    }
-    await db.insert(s.notifications).values({ id: crypto.randomUUID(), title: f.title, body: f.body, kind: f.kind, href: f.href ?? null, emailed, read: f.browser === false });
+    await db.insert(s.notifications).values({
+      id: crypto.randomUUID(),
+      title: f.title,
+      body: f.body,
+      kind: f.kind,
+      href: f.href ?? null,
+      read: f.browser === false,
+      emailStatus: wantEmail ? "pending" : "none",
+    });
   }
+
+  // 6. Deliver queued emails (new ones, and retries of earlier failures).
+  const emails = wantEmail ? await deliverQueuedEmails(db, to, now) : { sent: 0, failed: 0 };
 
   // Keep the inbox small
   await db.delete(s.notifications).where(lte(s.notifications.createdAt, new Date(now.getTime() - 30 * 86400000).toISOString()));
 
-  return { fired: fired.length, digest, at: nowIso };
+  return { fired: fired.length, digest, emails, at: nowIso };
+}
+
+/**
+ * Sends every queued reminder email. A tick claims an email by moving it to "sending" with a
+ * timestamp, using a conditional UPDATE, so a second tick running at the same time (or a moment
+ * later, while the first send is still in flight) skips it. A claim older than SEND_LEASE_MS is
+ * treated as abandoned (the function crashed mid-send) and can be claimed again.
+ */
+async function deliverQueuedEmails(db: DB, to: string, now: Date) {
+  const nowIso = now.toISOString();
+  const since = new Date(now.getTime() - EMAIL_RETRY_WINDOW_MS).toISOString();
+  const retryBefore = new Date(now.getTime() - RETRY_GAP_MS).toISOString();
+  const leaseBefore = new Date(now.getTime() - SEND_LEASE_MS).toISOString();
+  const n = s.notifications;
+  const claimable = or(
+    and(eq(n.emailStatus, "pending"), or(isNull(n.emailLastTryAt), lte(n.emailLastTryAt, retryBefore))),
+    and(eq(n.emailStatus, "sending"), lte(n.emailLastTryAt, leaseBefore)),
+  );
+  const queue = await db
+    .select()
+    .from(n)
+    .where(and(gte(n.createdAt, since), claimable))
+    .orderBy(n.createdAt)
+    .limit(25);
+  let sent = 0;
+  let failed = 0;
+  for (const row of queue) {
+    const [claim] = await db
+      .update(n)
+      .set({ emailStatus: "sending", emailAttempts: sql`${n.emailAttempts} + 1`, emailLastTryAt: nowIso })
+      .where(and(eq(n.id, row.id), claimable))
+      .returning({ attempts: n.emailAttempts });
+    if (!claim) continue;
+    let error: string | null = null;
+    try {
+      const ok = await sendMail({
+        to,
+        subject: row.title,
+        heading: row.title,
+        lines: [row.body].filter(Boolean),
+        cta: row.href ? { label: "Open Lifeboard", href: row.href } : undefined,
+      });
+      if (!ok) error = "No email provider is configured. Set RESEND_API_KEY, or SMTP_HOST, SMTP_USER and SMTP_PASS.";
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+      console.error("[tick] email failed", row.id, error);
+    }
+    if (!error) {
+      sent++;
+      await db.update(n).set({ emailStatus: "sent", emailed: true, emailError: null }).where(eq(n.id, row.id));
+    } else {
+      const giveUp = claim.attempts >= MAX_EMAIL_ATTEMPTS;
+      if (giveUp) failed++;
+      await db.update(n).set({ emailStatus: giveUp ? "failed" : "pending", emailError: error.slice(0, 500) }).where(eq(n.id, row.id));
+    }
+  }
+  // Anything not delivered within the retry window has missed its moment.
+  await db
+    .update(n)
+    .set({ emailStatus: "failed", emailError: sql`coalesce(${n.emailError}, 'Not delivered within 6 hours')` })
+    .where(and(inArray(n.emailStatus, ["pending", "sending"]), lte(n.createdAt, since)));
+  return { sent, failed };
 }
 
 async function sendDigest(db: DB, settings: s.Settings, date: string) {
-  if (!settings.emailEnabled || !settings.email) return;
+  const to = reminderRecipient(settings);
+  if (!settings.emailEnabled || !to) return;
   const tz = settings.timezone;
   const dow = zonedParts(tz).dow;
   const habits = (await db.select().from(s.habits).where(eq(s.habits.archived, false))).filter((h) => h.days.includes(dow));
@@ -159,7 +227,7 @@ async function sendDigest(db: DB, settings: s.Settings, date: string) {
     `Yesterday: ${focusMin} focus min${health?.sleepHours ? ` · slept ${health.sleepHours} h` : ""}${health?.waterMl ? ` · ${(health.waterMl / 1000).toFixed(1)} L water` : ""}.`,
   ];
   try {
-    await sendMail({ to: settings.email, subject: `Your day · ${date}`, heading: `Good morning${settings.name ? `, ${settings.name}` : ""}`, lines, cta: { label: "Open today", href: "/" } });
+    await sendMail({ to, subject: `Your day · ${date}`, heading: `Good morning${settings.name ? `, ${settings.name}` : ""}`, lines, cta: { label: "Open today", href: "/" } });
   } catch (e) {
     console.error("[digest] email failed", e);
   }

@@ -222,9 +222,14 @@ export const notifications = pgTable(
     href: text("href"),
     read: boolean("read").default(false).notNull(),
     emailed: boolean("emailed").default(false).notNull(),
+    /** none: no email wanted · pending: queued or waiting to retry · sending: claimed by a tick · sent · failed (gave up; see emailError) */
+    emailStatus: text("email_status").$type<"none" | "pending" | "sending" | "sent" | "failed">().default("none").notNull(),
+    emailAttempts: integer("email_attempts").default(0).notNull(),
+    emailLastTryAt: ts("email_last_try_at"),
+    emailError: text("email_error"),
     createdAt: created(),
   },
-  (t) => [index("notifications_created_idx").on(t.createdAt)],
+  (t) => [index("notifications_created_idx").on(t.createdAt), index("notifications_email_idx").on(t.emailStatus)],
 );
 
 export const reviews = pgTable("reviews", {

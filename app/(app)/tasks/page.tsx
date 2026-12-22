@@ -1,8 +1,9 @@
 "use client";
+import { EmailNote } from "@/components/email-note";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import clsx from "clsx";
-import { Plus, Play, Bell, Mail, CalendarClock, ListChecks, Trash2, LayoutList, Columns3, GripVertical, Timer } from "lucide-react";
+import { Plus, Play, Bell, CalendarClock, ListChecks, Trash2, LayoutList, Columns3, GripVertical, Timer } from "lucide-react";
 import { useStore, db, uid } from "@/lib/client/store";
 import { AREA_LIST, AREA_META, areaVar } from "@/lib/stats";
 import { today as todayStr, isoToLocalDate, addDays } from "@/lib/time";
@@ -85,7 +86,7 @@ function TasksInner() {
             <span className="flex items-center gap-1"><span className="size-1.5 rounded-full" style={{ background: PRI[t.priority as 1].color }} />P{t.priority}</span>
             {t.dueAt && <span className={clsx("flex items-center gap-1 num", overdue && "text-danger")}><CalendarClock size={12} />{new Date(t.dueAt).toLocaleString(undefined, { weekday: day(t) === today ? undefined : "short", hour: "2-digit", minute: "2-digit" })}</span>}
             <span className="flex items-center gap-1 num"><Timer size={12} />{t.durationMin} min</span>
-            {t.remindBeforeMin != null && <span className="flex items-center gap-1"><Bell size={12} />{t.remindBeforeMin === 0 ? "at time" : t.remindBeforeMin >= 60 ? `${t.remindBeforeMin / 60} h` : `${t.remindBeforeMin} m`}{t.remindEmail && <Mail size={12} />}</span>}
+            {t.remindBeforeMin != null && <span className="flex items-center gap-1"><Bell size={12} />{t.remindBeforeMin === 0 ? "at time" : t.remindBeforeMin >= 60 ? `${t.remindBeforeMin / 60} h` : `${t.remindBeforeMin} m`}</span>}
             {steps > 0 && <span className="flex items-center gap-1 num"><ListChecks size={12} />{stepsDone}/{steps}</span>}
             {t.status === "doing" && <span className="text-accent font-medium">In progress</span>}
             <span className="flex items-center gap-1"><span className="size-1.5 rounded-full" style={{ background: areaVar(t.area) }} />{t.list}</span>
@@ -290,10 +291,7 @@ function TaskEditor({ task, onClose, lists, count, onStart }: { task: Task | "ne
             {REMIND.map((r) => <option key={String(r.v)} value={r.v ?? ""}>{r.label}</option>)}
           </select>
         </Field>
-        <label className="flex items-center gap-2 text-sm cursor-pointer md:mt-7">
-          <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={f.remindEmail} disabled={f.remindBeforeMin == null} onChange={(e) => set("remindEmail", e.target.checked)} />
-          Email the reminder too
-        </label>
+        <div className="md:mt-8">{f.remindBeforeMin != null && <EmailNote />}</div>
         <div className="field md:col-span-2">
           <span className="label">Checklist</span>
           <ul className="space-y-1">

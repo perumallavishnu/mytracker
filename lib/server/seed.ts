@@ -19,11 +19,19 @@ export const DEFAULT_TARGETS: s.Targets = {
 /** Returns settings, creating them (and a starter routine) on first run. */
 export async function ensureSettings(db: DB, tz?: string): Promise<s.Settings> {
   const [row] = await db.select().from(s.settings).where(eq(s.settings.id, 1));
-  if (row) return row;
+  if (row) {
+    // Adopt REMINDER_EMAIL once if no address has been saved yet, so Settings shows where emails go.
+    const envEmail = process.env.REMINDER_EMAIL?.trim();
+    if (!row.email && envEmail) {
+      await db.update(s.settings).set({ email: envEmail }).where(eq(s.settings.id, 1));
+      return { ...row, email: envEmail };
+    }
+    return row;
+  }
   const timezone = tz && isValidTz(tz) ? tz : "UTC";
   const [created] = await db
     .insert(s.settings)
-    .values({ id: 1, timezone, targets: DEFAULT_TARGETS, email: process.env.REMINDER_EMAIL ?? "" })
+    .values({ id: 1, timezone, targets: DEFAULT_TARGETS, email: process.env.REMINDER_EMAIL?.trim() ?? "" })
     .onConflictDoNothing()
     .returning();
   if (!created) {

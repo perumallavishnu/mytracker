@@ -77,7 +77,7 @@ export default function PlaybookPage() {
     for (const i of picked) {
       const b = DAY[i];
       if (have.has(`${b.title}|${b.time}`)) continue;
-      await db.create("reminders", { id: uid(), title: b.title, body: b.why, repeat: "weekdays", time: b.time, days: [1, 2, 3, 4, 5], onDate: null, untilTime: null, email: false, browser: true, active: true, nextAt: null, lastSentAt: null, href: b.kind === "deep" ? "/focus" : b.kind === "learn" ? "/study" : null, createdAt: new Date().toISOString() });
+      await db.create("reminders", { id: uid(), title: b.title, body: b.why, repeat: "weekdays", time: b.time, days: [1, 2, 3, 4, 5], onDate: null, untilTime: null, email: true, browser: true, active: true, nextAt: null, lastSentAt: null, href: b.kind === "deep" ? "/focus" : b.kind === "learn" ? "/study" : null, createdAt: new Date().toISOString() });
       n++;
     }
     setAdding(false);

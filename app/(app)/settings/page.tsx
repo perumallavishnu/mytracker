@@ -61,7 +61,7 @@ export default function SettingsPage() {
         <Card title="Profile">
           <div className="grid sm:grid-cols-2 gap-4">
             <Field label="Your name"><input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Used in greetings" /></Field>
-            <Field label="Reminder email"><input className="input" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} placeholder="you@example.com" /></Field>
+            <Field label="Send reminders to"><input className="input" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} placeholder="you@example.com" /></Field>
             <Field label="Time zone" hint={f.timezone !== browserTz ? `This browser is in ${browserTz}` : "Matches this browser"} className="sm:col-span-2">
               <div className="flex gap-2">
                 <select className="input" value={f.timezone} onChange={(e) => setF({ ...f, timezone: e.target.value })}>{zones.map((z) => <option key={z} value={z}>{z}</option>)}</select>
@@ -75,7 +75,7 @@ export default function SettingsPage() {
         <Card title="Email reminders" id="delivery">
           <div className="space-y-4">
             <label className="flex items-center justify-between gap-4 cursor-pointer">
-              <span><span className="block text-sm font-medium">Send reminder emails</span><span className="block text-xs muted">Only for reminders, tasks and habits with email turned on.</span></span>
+              <span><span className="block text-sm font-medium">Email every reminder</span><span className="block text-xs muted">Scheduled reminders, task reminders and habit reminders. Failed sends are retried up to 5 times.</span></span>
               <input type="checkbox" className="size-5 accent-[var(--accent)]" checked={f.emailEnabled} onChange={(e) => setF({ ...f, emailEnabled: e.target.checked })} />
             </label>
             <div className="flex items-end gap-4">
@@ -93,7 +93,7 @@ export default function SettingsPage() {
               <summary className="cursor-pointer font-medium">How delivery is set up (free)</summary>
               <ol className="list-decimal pl-5 mt-2 space-y-2 muted">
                 <li><b className="text-ink">Email</b>: in Vercel → Settings → Environment Variables add either <code className="num text-xs">RESEND_API_KEY</code> (Resend free tier: 3,000 emails a month) or Gmail SMTP: <code className="num text-xs">SMTP_HOST=smtp.gmail.com</code>, <code className="num text-xs">SMTP_PORT=465</code>, <code className="num text-xs">SMTP_USER</code>, <code className="num text-xs">SMTP_PASS</code> (a Google app password).</li>
-                <li><b className="text-ink">Schedule</b>: Vercel&apos;s free cron runs once a day (the digest). For minute-level reminders with the app closed, add <code className="num text-xs">CRON_SECRET</code> and create a free job at cron-job.org every 5 minutes calling:<br /><code className="num text-xs break-all text-ink">{origin}/api/cron/tick?secret=YOUR_CRON_SECRET</code></li>
+                <li><b className="text-ink">Schedule</b>: Vercel&apos;s free cron runs once a day (the digest). For reminders on time with the app closed, add <code className="num text-xs">CRON_SECRET</code>, then either add the GitHub repository secrets <code className="num text-xs">APP_URL</code> and <code className="num text-xs">CRON_SECRET</code> (the included workflow calls the scheduler every 5 minutes), or create a free job at cron-job.org every 5 minutes calling:<br /><code className="num text-xs break-all text-ink">{origin}/api/cron/tick?secret=YOUR_CRON_SECRET</code></li>
                 <li><b className="text-ink">While a tab is open</b>, Lifeboard runs the scheduler itself every minute. Nothing to set up.</li>
               </ol>
             </details>

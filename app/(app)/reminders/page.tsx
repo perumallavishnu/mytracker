@@ -7,6 +7,7 @@ import { useStore, db, uid } from "@/lib/client/store";
 import { isoToLocalDate, today as todayStr } from "@/lib/time";
 import { Card, PageHeader, Sheet, Field, Seg, Empty } from "@/components/ui";
 import type { Reminder } from "@/lib/db/schema";
+import { EmailNote, EmailLog, useEmailDelivery } from "@/components/email-note";
 
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const REPEAT: Record<Reminder["repeat"], string> = { once: "Once", daily: "Every day", weekdays: "Weekdays", weekly: "Weekly", hourly: "Hourly" };
@@ -21,21 +22,22 @@ function describe(r: Reminder) {
 export default function RemindersPage() {
   const { data } = useStore();
   const [edit, setEdit] = useState<Reminder | "new" | null>(null);
+  const mail = useEmailDelivery();
   if (!data) return <div className="skeleton h-96" />;
   const today = todayStr();
   const perm = typeof Notification !== "undefined" ? Notification.permission : "unsupported";
   const taskRems = data.tasks.filter((t) => t.status !== "done" && t.dueAt && t.remindBeforeMin != null).sort((a, b) => a.dueAt!.localeCompare(b.dueAt!));
   const habitRems = data.habits.filter((h) => !h.archived && h.reminderTime).sort((a, b) => a.reminderTime!.localeCompare(b.reminderTime!));
-  const emailReady = data.env.email && data.settings.email && data.settings.emailEnabled;
+  const emailReady = mail.ready;
 
   return (
     <>
-      <PageHeader title="Reminders" figure="router" sub="Scheduled nudges by email and desktop notification. Task and habit reminders are set on the task or habit itself." actions={<button className="btn btn-primary" onClick={() => setEdit("new")}><Plus size={16} /> New reminder</button>} />
+      <PageHeader title="Reminders" figure="router" sub="Every reminder is emailed and shown as a desktop notification. Task and habit reminders are set on the task or habit itself." actions={<button className="btn btn-primary" onClick={() => setEdit("new")}><Plus size={16} /> New reminder</button>} />
 
       <div className="grid md:grid-cols-3 gap-4 mb-4">
-        <StatusCard ok={!!emailReady} title="Email" body={emailReady ? `Sending to ${data.settings.email} via ${data.env.email === "resend" ? "Resend" : "SMTP"}` : !data.env.email ? "No email provider configured yet" : "Add your address in Settings"} href="/settings" />
+        <StatusCard ok={!!emailReady} title="Email" body={emailReady ? `Every reminder is emailed to ${mail.to} via ${data.env.email === "resend" ? "Resend" : "SMTP"}` : mail.reason} href="/settings" />
         <StatusCard ok={perm === "granted"} title="Desktop notifications" body={perm === "granted" ? "On for this browser" : perm === "denied" ? "Blocked. Allow notifications for this site in browser settings." : "Not turned on yet"} action={perm === "default" ? () => Notification.requestPermission().then(() => location.reload()) : undefined} />
-        <StatusCard ok={data.env.cron} title="Background schedule" body={data.env.cron ? "CRON_SECRET set: reminders fire even with the app closed if an external cron calls /api/cron/tick" : "Reminders fire while a Lifeboard tab is open. Add CRON_SECRET and a free cron to cover the rest."} href="/settings#delivery" />
+        <StatusCard ok={data.env.cron} title="Background schedule" body={data.env.cron ? "CRON_SECRET is set. With the GitHub Actions workflow (or cron-job.org) calling the scheduler every 5 minutes, reminders fire with the app closed." : "Reminders fire while a Lifeboard tab is open. Add CRON_SECRET and the GitHub Actions secrets to cover the rest."} href="/settings#delivery" />
       </div>
 
       <div className="grid lg:grid-cols-12 gap-4">
@@ -51,8 +53,8 @@ export default function RemindersPage() {
                     <span className="block text-sm font-medium truncate">{r.title}</span>
                     <span className="block text-xs faint">{describe(r)}{r.active && r.nextAt ? ` · next ${new Date(r.nextAt).toLocaleString(undefined, { weekday: isoToLocalDate(r.nextAt) === today ? undefined : "short", hour: "2-digit", minute: "2-digit" })}` : ""}</span>
                   </button>
-                  <span className="flex gap-1 faint" aria-label={`${r.email ? "Email" : ""} ${r.browser ? "Desktop" : ""}`}>
-                    {r.email && <Mail size={14} />}{r.browser && <MonitorSmartphone size={14} />}
+                  <span className="flex gap-1 faint" aria-label={`${emailReady ? "Email" : ""} ${r.browser ? "Desktop" : ""}`}>
+                    {emailReady && <Mail size={14} />}{r.browser && <MonitorSmartphone size={14} />}
                   </span>
                   <label className="relative inline-flex cursor-pointer" title={r.active ? "On" : "Off"}>
                     <input type="checkbox" className="peer sr-only" checked={r.active} onChange={(e) => db.update("reminders", r.id, { active: e.target.checked })} aria-label={`${r.title} on`} />
@@ -72,7 +74,7 @@ export default function RemindersPage() {
                 <ListTodo size={15} className="faint shrink-0" />
                 <span className="flex-1 text-sm truncate">{t.title}</span>
                 <span className="text-xs num muted">{t.remindedAt ? "sent" : new Date(new Date(t.dueAt!).getTime() - (t.remindBeforeMin ?? 0) * 60000).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" })}</span>
-                {t.remindEmail && <Mail size={13} className="faint" />}
+                {emailReady && <Mail size={13} className="faint" aria-label="Emailed" />}
               </div>
             ))}
           </Card>
@@ -82,9 +84,12 @@ export default function RemindersPage() {
                 <CheckCircle2 size={15} className="faint shrink-0" />
                 <span className="flex-1 text-sm truncate">{h.name}</span>
                 <span className="text-xs num muted">{h.reminderTime}</span>
-                {h.reminderEmail && <Mail size={13} className="faint" />}
+                {emailReady && <Mail size={13} className="faint" aria-label="Emailed" />}
               </div>
             ))}
+          </Card>
+          <Card title="Recent reminder emails" action={<Link href="/settings#delivery" className="btn btn-ghost btn-sm">Delivery</Link>} bodyClass="px-2">
+            <EmailLog />
           </Card>
         </div>
       </div>
@@ -115,7 +120,7 @@ function ReminderEditor({ reminder, onClose }: { reminder: Reminder | "new" | nu
   const set = <K extends keyof Reminder>(k: K, v: Reminder[K]) => setF((x) => ({ ...x, [k]: v }));
   const save = () => {
     if (!f.title.trim()) return;
-    const body = { title: f.title.trim(), body: f.body, repeat: f.repeat, time: f.time, days: f.days, onDate: f.onDate, untilTime: f.untilTime, email: f.email, browser: f.browser, active: true, href: f.href };
+    const body = { title: f.title.trim(), body: f.body, repeat: f.repeat, time: f.time, days: f.days, onDate: f.onDate, untilTime: f.untilTime, email: true, browser: f.browser, active: true, href: f.href };
     if (reminder === "new") db.create("reminders", { ...f, ...body, id: uid() });
     else db.update("reminders", f.id, body);
     onClose();
@@ -140,9 +145,9 @@ function ReminderEditor({ reminder, onClose }: { reminder: Reminder | "new" | nu
           </div>
         )}
         <div className="flex gap-6">
-          <label className="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" className="size-4 accent-[var(--accent)]" checked={f.email} onChange={(e) => set("email", e.target.checked)} /><Mail size={15} /> Email</label>
           <label className="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" className="size-4 accent-[var(--accent)]" checked={f.browser} onChange={(e) => set("browser", e.target.checked)} /><MonitorSmartphone size={15} /> In-app & desktop</label>
         </div>
+        <EmailNote />
         <Field label="Open this page when clicked (optional)">
           <select className="input" value={f.href ?? ""} onChange={(e) => set("href", e.target.value || null)}>
             <option value="">—</option>

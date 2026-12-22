@@ -50,10 +50,16 @@ curl -X POST http://localhost:3000/api/dev/demo
 
 ## Email reminders (free)
 
+**Every reminder is emailed.** That covers scheduled reminders, task reminders (N minutes before the due time) and habit reminders (only if the habit isn't done yet). Emails go to the address in **Settings → Send reminders to**. If that's empty, they go to the `REMINDER_EMAIL` environment variable.
+
+- If a send fails, the email is queued and retried up to 5 times (at least a minute apart, for up to 6 hours).
+- Each send is locked while in flight, so overlapping scheduler runs never send the same email twice.
+- **Reminders → Recent reminder emails** shows every email as sent, retrying or failed, with the reason.
+
 Choose one provider:
 
-- **Resend** (recommended): free for 3,000 emails a month. Create an API key and set `RESEND_API_KEY`. Without a verified domain, emails can only go to your own Resend account address, sent from `onboarding@resend.dev`.
-- **Gmail SMTP**: turn on 2-step verification, create an [App Password](https://myaccount.google.com/apppasswords), then set:
+- **Resend**: free for 3,000 emails a month. Create an API key and set `RESEND_API_KEY`. Without a verified domain, Resend only delivers to the address you signed up to Resend with, sent from `onboarding@resend.dev`. So sign up with the address that should receive reminders, or verify a domain.
+- **Gmail SMTP** (sends to any address): turn on 2-step verification, create an [App Password](https://myaccount.google.com/apppasswords), then set:
   - `SMTP_HOST=smtp.gmail.com`
   - `SMTP_PORT=465`
   - `SMTP_USER=you@gmail.com`
@@ -64,11 +70,16 @@ Choose one provider:
 The scheduler is one idempotent endpoint, `/api/cron/tick`. It can be called often and from several places without sending anything twice. Three callers keep it running:
 
 1. **Vercel Cron.** Runs daily (the Hobby plan allows one a day; see `vercel.json`) and sends the morning digest.
-2. **cron-job.org (free, every 5 minutes).** This is what makes timed reminders punctual while the app is closed. Create a job with:
+2. **GitHub Actions (free, every 5 minutes).** This is what makes timed reminders punctual while the app is closed. The workflow is already in `.github/workflows/reminders.yml`. In GitHub, open the repository → Settings → Secrets and variables → Actions, then add two repository secrets:
+   - `APP_URL`: your Vercel address, e.g. `https://mytracker.vercel.app`
+   - `CRON_SECRET`: the same value as in Vercel
+
+   Then open the Actions tab and run **Reminders** once by hand to check that it succeeds. GitHub can delay scheduled runs by a few minutes when it's busy.
+3. **cron-job.org (optional backup, free).** Create a job with:
    - URL: `https://your-app.vercel.app/api/cron/tick`
    - Schedule: every 5 minutes
    - Request header: `Authorization: Bearer <CRON_SECRET>`
-3. **Any open tab.** Each open tab calls the scheduler once a minute and shows in-app toasts and desktop notifications.
+4. **Any open tab.** Each open tab calls the scheduler once a minute and shows in-app toasts and desktop notifications.
 
 ## Project layout
 
