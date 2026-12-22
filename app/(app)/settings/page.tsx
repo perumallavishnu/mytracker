@@ -37,8 +37,8 @@ export default function SettingsPage() {
     setTesting(true);
     try {
       if (changed) await save();
-      await send("POST", "/api/test-email");
-      toast.success(`Test email sent to ${f.email}`);
+      const r = (await send("POST", "/api/test-email")) as { to?: string };
+      toast.success(`Test email sent to ${r.to ?? f.email}`, { description: "Check the inbox and the spam folder." });
     } catch (e) {
       toast.error("Test email failed", { description: e instanceof Error ? e.message : undefined });
     }
