@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { toast } from "sonner";
 import {
   MousePointer2, Hand, StickyNote, Type, Square, MoveUpRight, PenLine, ImagePlus, Smile, Minus, Plus, Maximize, Undo2, Redo2,
-  Trash2, Copy, BringToFront, SendToBack, Check, Loader2, Circle,
+  Trash2, Copy, BringToFront, SendToBack, Check, Loader2, Circle, Diamond, ChevronUp, Frame,
 } from "lucide-react";
 import { STICKERS, Sticker, isWord } from "./stickers";
 
@@ -17,11 +17,22 @@ export type Item =
   | (Base & { type: "text"; text: string; size: number; color?: string })
   | (Base & { type: "image"; src: string; uploading?: boolean })
   | (Base & { type: "sticker"; sticker: string })
-  | (Base & { type: "shape"; shape: "rect" | "ellipse"; color: string; label?: string })
+  | (Base & { type: "shape"; shape: ShapeKind; color: string; label?: string })
   | (Base & { type: "arrow"; from: End; to: End; color: string })
   | (Base & { type: "draw"; points: number[]; color: string; width: number });
 
 type Tool = "select" | "hand" | "note" | "text" | "shape" | "arrow" | "pen";
+/** "rect" is a section: it carries the items inside it when moved. */
+export type ShapeKind = "rect" | "ellipse" | "diamond";
+const SHAPES: { kind: ShapeKind; label: string; Icon: typeof Square; hint: string }[] = [
+  { kind: "rect", label: "Section", Icon: Frame, hint: "Groups what's inside it" },
+  { kind: "ellipse", label: "Circle", Icon: Circle, hint: "Hold Shift for a perfect circle" },
+  { kind: "diamond", label: "Diamond", Icon: Diamond, hint: "Hold Shift for equal sides" },
+];
+type Corner = "nw" | "ne" | "sw" | "se";
+const CORNERS: Corner[] = ["nw", "ne", "sw", "se"];
+const SECTION_HEADER = 44; // world px: double-tap here to rename a section
+const DOUBLE_TAP_MS = 350;
 type View = { x: number; y: number; s: number };
 
 const NOTE_COLORS: Record<string, { bg: string; fg: string }> = {
@@ -83,6 +94,12 @@ function bbox(items: Item[], byId: Map<string, Item>) {
   }
   return isFinite(x1) ? { x: x1, y: y1, w: x2 - x1, h: y2 - y1 } : null;
 }
+/** Is `it` fully inside the section `sec`? */
+function contained(it: Item, sec: Base, byId: Map<string, Item>) {
+  const b = it.type === "arrow" ? bbox([it], byId) : it;
+  return !!b && b.x >= sec.x && b.y >= sec.y && b.x + b.w <= sec.x + sec.w && b.y + b.h <= sec.y + sec.h;
+}
+const isSection = (i: Item | undefined): i is Extract<Item, { type: "shape" }> => i?.type === "shape" && i.shape === "rect";
 
 /* ---------------- Image upload ---------------- */
 async function compress(file: File): Promise<{ blob: Blob; w: number; h: number }> {
@@ -103,7 +120,8 @@ async function compress(file: File): Promise<{ blob: Blob; w: number; h: number 
 type Drag =
   | { kind: "pan"; sx: number; sy: number; v: View }
   | { kind: "move"; start: Pt; orig: Map<string, Item>; moved: boolean }
-  | { kind: "resize"; id: string; orig: Item; start: Pt; aspect: boolean }
+  | { kind: "resize"; id: string; orig: Item; start: Pt; aspect: boolean; corner: Corner }
+  | { kind: "create"; id: string; start: Pt; shape: ShapeKind; made: boolean }
   | { kind: "rotate"; id: string; c: Pt }
   | { kind: "marquee"; start: Pt; cur: Pt; add: boolean; base: Set<string> }
   | { kind: "arrow"; id: string }
@@ -119,6 +137,11 @@ export function BoardCanvas({ initial, onChange, saving }: { initial: Item[]; on
   const [stickerOpen, setStickerOpen] = useState(false);
   const [space, setSpace] = useState(false);
   const [noteColor, setNoteColor] = useState("yellow");
+  const [shapeKind, setShapeKind] = useState<ShapeKind>("rect");
+  const [shapeMenu, setShapeMenu] = useState(false);
+  const lastTap = useRef<{ key: string; t: number; x: number; y: number } | null>(null);
+  const editBase = useRef<Item[] | null>(null);
+  const focusOnUp = useRef(false);
   const box = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const drag = useRef<Drag | null>(null);
@@ -160,6 +183,40 @@ export function BoardCanvas({ initial, onChange, saving }: { initial: Item[]; on
     past.current.push(itemsRef.current);
     setItemsRaw(nx);
     onChange(nx);
+  }, [onChange]);
+
+  /* ----- Text editing: one undo step per edit session, saved while typing ----- */
+  const startEdit = useCallback((id: string) => {
+    editBase.current = itemsRef.current;
+    setSel(new Set([id]));
+    setEditing(id);
+  }, []);
+  const applyText = (list: Item[], id: string, text: string, height?: number) =>
+    list.map((i) => {
+      if (i.id !== id) return i;
+      if (i.type === "shape") return { ...i, label: text };
+      if (i.type === "note" || i.type === "text") return { ...i, text, ...(height && height > i.h ? { h: Math.ceil(height) } : {}) };
+      return i;
+    }) as Item[];
+  const draftText = useCallback((id: string, text: string, height?: number) => {
+    const next = applyText(itemsRef.current, id, text, height);
+    setItemsRaw(next);
+    onChange(next);
+  }, [onChange]);
+  const finishEdit = useCallback((id: string, text: string) => {
+    const next = applyText(itemsRef.current, id, text);
+    const base = editBase.current;
+    const before = base?.find((i) => i.id === id);
+    const was = before?.type === "shape" ? before.label ?? "" : before && "text" in before ? before.text : undefined;
+    if (base && was !== text) {
+      past.current.push(base);
+      if (past.current.length > 120) past.current.shift();
+      future.current = [];
+    }
+    editBase.current = null;
+    setItemsRaw(next);
+    onChange(next);
+    setEditing(null);
   }, [onChange]);
 
   const toWorld = useCallback((cx: number, cy: number): Pt => {
@@ -281,10 +338,16 @@ export function BoardCanvas({ initial, onChange, saving }: { initial: Item[]; on
       if (e.shiftKey && e.key === "!") { fit(); return; }
       if (mod) return;
       if ((e.key === "Delete" || e.key === "Backspace") && selRef.current.size) { e.preventDefault(); removeSel(); return; }
-      if (e.key === "Escape") { setSel(new Set()); setTool("select"); setStickerOpen(false); return; }
+      if (e.key === "Escape") { setSel(new Set()); setTool("select"); setStickerOpen(false); setShapeMenu(false); return; }
+      if (e.key === "Enter" && selRef.current.size === 1) {
+        const it = itemsRef.current.find((i) => selRef.current.has(i.id));
+        if (it && (it.type === "note" || it.type === "text" || it.type === "shape")) { e.preventDefault(); startEdit(it.id); return; }
+      }
+      const shapeKeys: Record<string, ShapeKind> = { r: "rect", o: "ellipse", d: "diamond" };
+      if (shapeKeys[e.key.toLowerCase()]) { setShapeKind(shapeKeys[e.key.toLowerCase()]); setTool("shape"); return; }
       if (e.key === "]") return order(1);
       if (e.key === "[") return order(-1);
-      const map: Record<string, Tool> = { v: "select", h: "hand", n: "note", t: "text", r: "shape", a: "arrow", p: "pen" };
+      const map: Record<string, Tool> = { v: "select", h: "hand", n: "note", t: "text", a: "arrow", p: "pen" };
       if (map[e.key.toLowerCase()]) setTool(map[e.key.toLowerCase()]);
       if (e.key.toLowerCase() === "s") setStickerOpen((o) => !o);
       if (e.key.toLowerCase() === "i") fileInput.current?.click();
@@ -333,6 +396,7 @@ export function BoardCanvas({ initial, onChange, saving }: { initial: Item[]; on
     if ((e.target as HTMLElement).closest("[data-ui]")) return;
     if (editing && (e.target as HTMLElement).closest("textarea")) return;
     setStickerOpen(false);
+    setShapeMenu(false);
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     if (pointers.current.size === 2) {
@@ -352,6 +416,23 @@ export function BoardCanvas({ initial, onChange, saving }: { initial: Item[]; on
     const hitId = target.closest("[data-item]")?.getAttribute("data-item") ?? null;
     const hit = hitId ? byId.get(hitId) : undefined;
 
+    // Double tap / double click (works for mouse, pen and touch). Detected here rather than with
+    // dblclick, because pointer capture retargets dblclick to the canvas and touch rarely fires it.
+    if (tool === "select" && !space && e.button === 0 && !handle) {
+      const now = performance.now();
+      const key = hit?.id ?? "canvas";
+      const lt = lastTap.current;
+      const dbl = !!lt && lt.key === key && now - lt.t < DOUBLE_TAP_MS && Math.hypot(e.clientX - lt.x, e.clientY - lt.y) < 16;
+      lastTap.current = dbl ? null : { key, t: now, x: e.clientX, y: e.clientY };
+      if (dbl) {
+        e.preventDefault();
+        drag.current = null;
+        onDoubleTap(hit, w);
+        focusOnUp.current = true;
+        return;
+      }
+    }
+
     if (e.button === 1 || tool === "hand" || space || (e.pointerType === "touch" && tool === "select" && !hit)) {
       drag.current = { kind: "pan", sx: e.clientX, sy: e.clientY, v: viewRef.current };
       return;
@@ -359,17 +440,21 @@ export function BoardCanvas({ initial, onChange, saving }: { initial: Item[]; on
     if (handle && hit) {
       past.current.push(itemsRef.current); future.current = [];
       if (handle === "rotate") drag.current = { kind: "rotate", id: hit.id, c: center(hit) };
-      else drag.current = { kind: "resize", id: hit.id, orig: hit, start: w, aspect: hit.type === "image" || hit.type === "sticker" };
+      else drag.current = { kind: "resize", id: hit.id, orig: hit, start: w, aspect: hit.type === "image" || hit.type === "sticker", corner: (handle.split("-")[1] as Corner) || "se" };
       return;
     }
-    if (tool === "note" || tool === "text" || tool === "shape") {
+    if (tool === "note" || tool === "text") {
       const it: Item =
         tool === "note" ? { id: uid(), type: "note", x: w.x - 110, y: w.y - 80, w: 220, h: 160, rot: 0, text: "", color: noteColor }
-        : tool === "text" ? { id: uid(), type: "text", x: w.x, y: w.y - 20, w: 320, h: 48, rot: 0, text: "", size: 28 }
-        : { id: uid(), type: "shape", shape: "rect", x: w.x - 200, y: w.y - 140, w: 400, h: 280, rot: 0, color: "blue", label: "Section" };
-      add(it, tool === "shape");
-      if (tool !== "shape") setEditing(it.id);
+        : { id: uid(), type: "text", x: w.x, y: w.y - 20, w: 320, h: 48, rot: 0, text: "", size: 28 };
+      add(it);
+      startEdit(it.id);
       setTool("select");
+      return;
+    }
+    if (tool === "shape") {
+      // Nothing appears until you drag: the shape follows the pointer from here.
+      drag.current = { kind: "create", id: uid(), start: w, shape: shapeKind, made: false };
       return;
     }
     if (tool === "arrow") {
@@ -395,6 +480,11 @@ export function BoardCanvas({ initial, onChange, saving }: { initial: Item[]; on
       setSel(next);
       const orig = new Map<string, Item>();
       for (const i of itemsRef.current) if (next.has(i.id)) orig.set(i.id, i);
+      // A section carries everything that sits fully inside it.
+      for (const sec of [...orig.values()]) {
+        if (!isSection(sec) || sec.rot) continue;
+        for (const i of itemsRef.current) if (!orig.has(i.id) && i.id !== sec.id && contained(i, sec, byId)) orig.set(i.id, i);
+      }
       drag.current = { kind: "move", start: w, orig, moved: false };
       return;
     }
@@ -434,10 +524,31 @@ export function BoardCanvas({ initial, onChange, saving }: { initial: Item[]; on
     }
     if (g.kind === "resize") {
       const o = g.orig;
-      let nw = Math.max(40, o.w + (w.x - g.start.x));
-      let nh = Math.max(30, o.h + (w.y - g.start.y));
+      const left = g.corner === "nw" || g.corner === "sw";
+      const top = g.corner === "nw" || g.corner === "ne";
+      let nw = Math.max(40, o.w + (left ? g.start.x - w.x : w.x - g.start.x));
+      let nh = Math.max(30, o.h + (top ? g.start.y - w.y : w.y - g.start.y));
       if (g.aspect !== e.shiftKey) { const k = Math.max(nw / o.w, nh / o.h); nw = o.w * k; nh = o.h * k; }
-      live(itemsRef.current.map((i) => (i.id === g.id ? ({ ...i, w: nw, h: nh, ...(i.type === "text" ? { size: Math.max(12, (o as Extract<Item, { type: "text" }>).size * (nh / o.h)) } : {}) } as Item) : i)));
+      const nx = left ? o.x + o.w - nw : o.x;
+      const ny = top ? o.y + o.h - nh : o.y;
+      live(itemsRef.current.map((i) => (i.id === g.id ? ({ ...i, x: nx, y: ny, w: nw, h: nh, ...(i.type === "text" ? { size: Math.max(12, (o as Extract<Item, { type: "text" }>).size * (nh / o.h)) } : {}) } as Item) : i)));
+      return;
+    }
+    if (g.kind === "create") {
+      let dx = w.x - g.start.x;
+      let dy = w.y - g.start.y;
+      if (!g.made && Math.hypot(dx, dy) * viewRef.current.s < 4) return;
+      if (e.shiftKey) { const m = Math.max(Math.abs(dx), Math.abs(dy)); dx = (dx < 0 ? -1 : 1) * m; dy = (dy < 0 ? -1 : 1) * m; }
+      const r = { x: Math.min(g.start.x, g.start.x + dx), y: Math.min(g.start.y, g.start.y + dy), w: Math.max(1, Math.abs(dx)), h: Math.max(1, Math.abs(dy)) };
+      if (!g.made) {
+        g.made = true;
+        past.current.push(itemsRef.current); future.current = [];
+        const it: Item = { id: g.id, type: "shape", shape: g.shape, ...r, rot: 0, color: g.shape === "rect" ? "blue" : g.shape === "ellipse" ? "violet" : "amber", label: g.shape === "rect" ? "Section" : "" };
+        live(g.shape === "rect" ? [it, ...itemsRef.current] : [...itemsRef.current, it]); // sections sit behind everything
+        setSel(new Set([g.id]));
+        return;
+      }
+      live(itemsRef.current.map((i) => (i.id === g.id ? ({ ...i, ...r } as Item) : i)));
       return;
     }
     if (g.kind === "rotate") {
@@ -480,13 +591,26 @@ export function BoardCanvas({ initial, onChange, saving }: { initial: Item[]; on
 
   const onPointerUp = (e: React.PointerEvent) => {
     pointers.current.delete(e.pointerId);
+    if (focusOnUp.current) {
+      // iOS opens the keyboard only for focus() inside the tap itself, not a frame later.
+      focusOnUp.current = false;
+      const el = box.current?.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit text"]');
+      if (el && document.activeElement !== el) { el.focus({ preventScroll: true }); el.setSelectionRange(el.value.length, el.value.length); }
+    }
     if (pointers.current.size < 2) pinch.current = null;
     const g = drag.current;
     drag.current = null;
     if (!g) return;
     if (g.kind === "marquee") { setMarquee(null); return; }
-    if (g.kind === "pan") return;
+    if (g.kind === "pan") { if (Math.hypot(e.clientX - g.sx, e.clientY - g.sy) > 8) lastTap.current = null; return; }
     if (g.kind === "move" && !g.moved) return;
+    if (g.kind === "move") lastTap.current = null; // a drag is not the first tap of a double tap
+    if (g.kind === "create") {
+      if (!g.made) { toast.message(`Drag on the board to draw a ${SHAPES.find((x) => x.kind === g.shape)!.label.toLowerCase()}`, { id: "shape-hint" }); return; }
+      const it = itemsRef.current.find((i) => i.id === g.id);
+      if (!it || it.w < 8 || it.h < 8) { past.current.pop(); live(itemsRef.current.filter((i) => i.id !== g.id)); setSel(new Set()); return; }
+      setTool("select");
+    }
     if (g.kind === "arrow") {
       const a = itemsRef.current.find((i) => i.id === g.id) as Extract<Item, { type: "arrow" }> | undefined;
       const geo = a && arrowGeom(a, byId);
@@ -498,16 +622,20 @@ export function BoardCanvas({ initial, onChange, saving }: { initial: Item[]; on
     onChange(itemsRef.current);
   };
 
-  const onDoubleClick = (e: React.MouseEvent) => {
-    const id = (e.target as HTMLElement).closest("[data-item]")?.getAttribute("data-item");
-    const it = id ? byId.get(id) : undefined;
-    if (it && (it.type === "note" || it.type === "text" || it.type === "shape")) { setEditing(it.id); setSel(new Set([it.id])); return; }
-    if (!it && tool === "select") {
-      const w = toWorld(e.clientX, e.clientY);
-      const n: Item = { id: uid(), type: "note", x: w.x - 110, y: w.y - 80, w: 220, h: 160, rot: 0, text: "", color: noteColor };
-      add(n);
-      setEditing(n.id);
+  const newNote = (at: Pt) => {
+    const n: Item = { id: uid(), type: "note", x: at.x - 110, y: at.y - 80, w: 220, h: 160, rot: 0, text: "", color: noteColor };
+    add(n);
+    startEdit(n.id);
+  };
+  const onDoubleTap = (it: Item | undefined, at: Pt) => {
+    if (!it) return newNote(at);
+    if (it.type === "note" || it.type === "text") return startEdit(it.id);
+    if (it.type === "shape") {
+      // In a section, the header renames it; anywhere else drops a note inside it.
+      if (isSection(it) && !it.rot && at.y - it.y > SECTION_HEADER) return newNote(at);
+      return startEdit(it.id);
     }
+    setSel(new Set([it.id]));
   };
 
   const onDrop = (e: React.DragEvent) => {
@@ -523,7 +651,6 @@ export function BoardCanvas({ initial, onChange, saving }: { initial: Item[]; on
   const cursor = space || tool === "hand" ? (drag.current?.kind === "pan" ? "grabbing" : "grab") : tool === "select" ? "default" : "crosshair";
   const gridSize = 24 * view.s;
 
-  const edit = (id: string, text: string) => commit(itemsRef.current.map((i) => (i.id === id ? ({ ...i, ...(i.type === "shape" ? { label: text } : { text }) } as Item) : i)));
 
   return (
     <div className="relative w-full h-[calc(100dvh-64px)] overflow-hidden select-none bg-bg" style={{ cursor }}>
@@ -535,7 +662,6 @@ export function BoardCanvas({ initial, onChange, saving }: { initial: Item[]; on
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
-        onDoubleClick={onDoubleClick}
         onDragOver={(e) => e.preventDefault()}
         onDrop={onDrop}
         role="application"
@@ -572,13 +698,15 @@ export function BoardCanvas({ initial, onChange, saving }: { initial: Item[]; on
             const selected = sel.has(it.id);
             return (
               <div key={it.id} data-item={it.id} className="absolute" style={{ left: it.x, top: it.y, width: it.w, height: it.h, transform: it.rot ? `rotate(${it.rot}deg)` : undefined, cursor: tool === "select" ? (space ? undefined : "move") : undefined }}>
-                <ItemBody it={it} editing={editing === it.id} onEdit={(t) => { edit(it.id, t); setEditing(null); }} />
+                <ItemBody it={it} editing={editing === it.id} onDraft={(t, h) => draftText(it.id, t, h)} onDone={(t) => finishEdit(it.id, t)} count={isSection(it) && selected ? items.filter((x) => x.id !== it.id && contained(x, it, byId)).length : undefined} />
                 {selected && (
                   <div className="absolute pointer-events-none" style={{ inset: -4 / view.s, border: `${1.5 / view.s}px solid var(--accent)`, borderRadius: 6 / view.s }}>
                     {single?.id === it.id && (
                       <>
-                        <span data-handle="resize" className="absolute pointer-events-auto bg-white border-accent cursor-nwse-resize" style={{ width: hs, height: hs, right: -hs / 2, bottom: -hs / 2, borderWidth: 1.5 / view.s, borderRadius: 2 / view.s }} />
-                        {it.type !== "shape" && <span data-handle="rotate" className="absolute pointer-events-auto bg-white border-accent rounded-full cursor-grab" style={{ width: hs, height: hs, left: `calc(50% - ${hs / 2}px)`, top: -hs * 3, borderWidth: 1.5 / view.s }} />}
+                        {CORNERS.map((c) => (
+                          <span key={c} data-handle={`resize-${c}`} className={clsx("absolute pointer-events-auto bg-white border-accent", c === "nw" || c === "se" ? "cursor-nwse-resize" : "cursor-nesw-resize")} style={{ width: hs, height: hs, borderWidth: 1.5 / view.s, borderRadius: 2 / view.s, [c[0] === "n" ? "top" : "bottom"]: -hs / 2, [c[1] === "w" ? "left" : "right"]: -hs / 2 }} />
+                        ))}
+                        {!isSection(it) && <span data-handle="rotate" className="absolute pointer-events-auto bg-white border-accent rounded-full cursor-grab" style={{ width: hs, height: hs, left: `calc(50% - ${hs / 2}px)`, top: -hs * 3, borderWidth: 1.5 / view.s }} />}
                       </>
                     )}
                   </div>
@@ -592,7 +720,7 @@ export function BoardCanvas({ initial, onChange, saving }: { initial: Item[]; on
           <div className="absolute inset-0 grid place-items-center pointer-events-none">
             <div className="text-center max-w-sm">
               <p className="font-semibold">An empty board</p>
-              <p className="text-sm muted mt-1">Double-click anywhere for a note, drop or paste images, press S for stickers.</p>
+              <p className="text-sm muted mt-1">Double-tap anywhere for a note, double-tap a note to write in it. Drop or paste images, press S for stickers.</p>
             </div>
           </div>
         )}
@@ -605,15 +733,24 @@ export function BoardCanvas({ initial, onChange, saving }: { initial: Item[]; on
           ["hand", Hand, "Pan (H or hold Space)"],
           ["note", StickyNote, "Sticky note (N)"],
           ["text", Type, "Text (T)"],
-          ["shape", Square, "Section (R)"],
+          ["shape", Square, "Shapes: section (R), circle (O), diamond (D)"],
           ["arrow", MoveUpRight, "Arrow (A)"],
           ["pen", PenLine, "Draw (P)"],
-        ] as const).map(([t, I, label]) => (
-          <button key={t} className={clsx("btn btn-icon btn-sm !size-[34px] sm:!size-9 lg:!size-10 shrink-0", tool === t ? "btn-primary" : "btn-ghost")} aria-pressed={tool === t} aria-label={label} title={label} onClick={() => setTool(t)}><I size={18} /></button>
-        ))}
+        ] as const).map(([t, I, label]) => {
+          if (t === "shape") {
+            const cur = SHAPES.find((x) => x.kind === shapeKind)!;
+            return (
+              <button key={t} className={clsx("btn btn-icon btn-sm !size-[34px] sm:!size-9 lg:!size-10 shrink-0 relative", tool === t ? "btn-primary" : "btn-ghost")} aria-pressed={tool === t} aria-haspopup="menu" aria-expanded={shapeMenu} aria-label={label} title={label}
+                onClick={() => { setTool("shape"); setShapeMenu((o) => !o); setStickerOpen(false); }}>
+                <cur.Icon size={18} /><ChevronUp size={9} className="absolute right-0.5 top-0.5 opacity-70" />
+              </button>
+            );
+          }
+          return <button key={t} className={clsx("btn btn-icon btn-sm !size-[34px] sm:!size-9 lg:!size-10 shrink-0", tool === t ? "btn-primary" : "btn-ghost")} aria-pressed={tool === t} aria-label={label} title={label} onClick={() => { setTool(t); setShapeMenu(false); }}><I size={18} /></button>;
+        })}
         <span className="w-px h-6 bg-line mx-1 shrink-0" />
         <button className="btn btn-ghost btn-icon btn-sm !size-[34px] sm:!size-9 lg:!size-10 shrink-0" aria-label="Upload image (I)" title="Upload image (I)" onClick={() => fileInput.current?.click()}><ImagePlus size={18} /></button>
-        <button className={clsx("btn btn-icon btn-sm !size-[34px] sm:!size-9 lg:!size-10 shrink-0", stickerOpen ? "btn-primary" : "btn-ghost")} aria-label="Stickers (S)" title="Stickers (S)" aria-expanded={stickerOpen} onClick={() => setStickerOpen((o) => !o)}><Smile size={18} /></button>
+        <button className={clsx("btn btn-icon btn-sm !size-[34px] sm:!size-9 lg:!size-10 shrink-0", stickerOpen ? "btn-primary" : "btn-ghost")} aria-label="Stickers (S)" title="Stickers (S)" aria-expanded={stickerOpen} onClick={() => { setStickerOpen((o) => !o); setShapeMenu(false); }}><Smile size={18} /></button>
         {tool === "note" && (
           <span className="flex gap-1 ml-1 shrink-0">
             {Object.entries(NOTE_COLORS).map(([k, c]) => <button key={k} aria-label={`${k} note`} aria-pressed={noteColor === k} onClick={() => setNoteColor(k)} className={clsx("size-6 rounded-md cursor-pointer border border-black/10", noteColor === k && "ring-2 ring-accent ring-offset-1 ring-offset-surface")} style={{ background: c.bg }} />)}
@@ -621,6 +758,20 @@ export function BoardCanvas({ initial, onChange, saving }: { initial: Item[]; on
         )}
         <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple className="hidden" onChange={(e) => { addImages(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
       </div>
+
+      {shapeMenu && (
+        <div data-ui role="menu" aria-label="Shapes" className="absolute bottom-[124px] lg:bottom-20 left-1/2 -translate-x-1/2 card p-1.5 shadow-lg z-30 w-60">
+          {SHAPES.map(({ kind, label, Icon, hint }) => (
+            <button key={kind} role="menuitemradio" aria-checked={shapeKind === kind} className={clsx("w-full flex items-center gap-3 px-2.5 py-2 rounded-lg text-left cursor-pointer row-hover", shapeKind === kind && "bg-surface-2")}
+              onClick={() => { setShapeKind(kind); setTool("shape"); setShapeMenu(false); }}>
+              <span className={clsx("size-8 grid place-items-center rounded-lg", shapeKind === kind ? "bg-accent text-white" : "bg-surface-2")}><Icon size={16} /></span>
+              <span className="min-w-0 flex-1"><span className="block text-sm font-medium">{label}</span><span className="block text-xs muted truncate">{hint}</span></span>
+              <kbd className="chip h-5 text-[11px]">{kind === "rect" ? "R" : kind === "ellipse" ? "O" : "D"}</kbd>
+            </button>
+          ))}
+          <p className="text-xs muted px-2.5 pt-1.5 pb-1 border-t border-line mt-1">Drag on the board to draw it.</p>
+        </div>
+      )}
 
       {stickerOpen && (
         <div data-ui className="absolute bottom-[124px] lg:bottom-20 left-1/2 -translate-x-1/2 card p-3 shadow-lg z-30 w-[min(460px,calc(100%-24px))]">
@@ -653,7 +804,8 @@ export function BoardCanvas({ initial, onChange, saving }: { initial: Item[]; on
           {single?.type === "shape" && (
             <>
               {Object.entries(SHAPE_COLORS).map(([k, c]) => <button key={k} aria-label={`Make ${k}`} onClick={() => patchSel({ color: k })} className={clsx("size-6 rounded-full cursor-pointer", single.color === k && "ring-2 ring-accent ring-offset-1 ring-offset-surface")} style={{ background: c }} />)}
-              <button className="btn btn-ghost btn-sm btn-icon" aria-label="Toggle rectangle or ellipse" onClick={() => patchSel({ shape: single.shape === "rect" ? "ellipse" : "rect" })}>{single.shape === "rect" ? <Circle size={15} /> : <Square size={15} />}</button>
+              <span className="w-px h-6 bg-line mx-1" />
+              {SHAPES.map(({ kind, label, Icon }) => <button key={kind} className={clsx("btn btn-ghost btn-sm btn-icon", single.shape === kind && "!bg-surface-3")} aria-pressed={single.shape === kind} aria-label={`Make it a ${label.toLowerCase()}`} title={label} onClick={() => patchSel({ shape: kind })}><Icon size={15} /></button>)}
             </>
           )}
           {(single?.type === "arrow" || single?.type === "draw" || single?.type === "text") && Object.entries(INK).map(([k, c]) => <button key={k} aria-label={`Colour ${k}`} onClick={() => patchSel({ color: k })} className={clsx("size-6 rounded-full cursor-pointer border border-line", (single as { color?: string }).color === k && "ring-2 ring-accent ring-offset-1 ring-offset-surface")} style={{ background: c }} />)}
@@ -685,21 +837,36 @@ export function BoardCanvas({ initial, onChange, saving }: { initial: Item[]; on
   );
 }
 
-function ItemBody({ it, editing, onEdit }: { it: Item; editing: boolean; onEdit: (text: string) => void }) {
+function ItemBody({ it, editing, onDraft, onDone, count }: { it: Item; editing: boolean; onDraft: (text: string, height?: number) => void; onDone: (text: string) => void; count?: number }) {
   const ta = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
-    if (editing && ta.current) { ta.current.focus(); ta.current.select(); }
+    if (!editing) return;
+    // Focus after the browser has finished handling the tap, so it isn't immediately blurred.
+    const f = requestAnimationFrame(() => {
+      const el = ta.current;
+      if (!el) return;
+      el.focus({ preventScroll: true });
+      el.setSelectionRange(el.value.length, el.value.length); // caret at the end: keep writing
+    });
+    return () => cancelAnimationFrame(f);
   }, [editing]);
-  const editor = (value: string, style: React.CSSProperties, cls = "") => (
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const editor = (value: string, style: React.CSSProperties, cls = "", grow = false) => (
     <textarea
       ref={ta}
       defaultValue={value}
-      onBlur={(e) => onEdit(e.target.value)}
+      onInput={(e) => {
+        const el = e.currentTarget;
+        if (timer.current) clearTimeout(timer.current);
+        timer.current = setTimeout(() => onDraft(el.value, grow ? el.scrollHeight : undefined), 250);
+      }}
+      onBlur={(e) => { if (timer.current) clearTimeout(timer.current); onDone(e.target.value); }}
       onKeyDown={(e) => { if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) (e.target as HTMLTextAreaElement).blur(); e.stopPropagation(); }}
       onPointerDown={(e) => e.stopPropagation()}
       className={clsx("absolute inset-0 resize-none bg-transparent outline-none", cls)}
       style={style}
       aria-label="Edit text"
+      placeholder="Write something…"
     />
   );
   switch (it.type) {
@@ -707,14 +874,14 @@ function ItemBody({ it, editing, onEdit }: { it: Item; editing: boolean; onEdit:
       const c = NOTE_COLORS[it.color] ?? NOTE_COLORS.yellow;
       const fs = it.text.length > 120 ? 14 : it.text.length > 60 ? 16 : 19;
       return (
-        <div className="size-full rounded-[6px] p-4 overflow-hidden" style={{ background: c.bg, color: c.fg, boxShadow: "0 1px 1px rgb(0 0 0 / .08), 0 10px 22px -10px rgb(0 0 0 / .45)" }}>
-          {editing ? editor(it.text, { padding: 16, fontSize: fs, lineHeight: 1.35, color: c.fg, fontWeight: 500 }) : <p className="whitespace-pre-wrap break-words font-medium leading-[1.35]" style={{ fontSize: fs }}>{it.text || <span className="opacity-40">Double-click to write</span>}</p>}
+        <div className="size-full rounded-[6px] p-4 overflow-hidden relative" style={{ background: c.bg, color: c.fg, boxShadow: editing ? "0 0 0 2px var(--accent), 0 10px 22px -10px rgb(0 0 0 / .45)" : "0 1px 1px rgb(0 0 0 / .08), 0 10px 22px -10px rgb(0 0 0 / .45)" }}>
+          {editing ? editor(it.text, { padding: 16, fontSize: fs, lineHeight: 1.35, color: c.fg, fontWeight: 500 }, "placeholder:opacity-40 placeholder:text-current", true) : <p className="whitespace-pre-wrap break-words font-medium leading-[1.35]" style={{ fontSize: fs }}>{it.text || <span className="opacity-40">Double-tap to write</span>}</p>}
         </div>
       );
     }
     case "text":
-      return editing ? editor(it.text, { fontSize: it.size, lineHeight: 1.2, fontWeight: 600, color: INK[it.color ?? "ink"] }, "overflow-hidden") : (
-        <p className="whitespace-pre-wrap break-words font-semibold leading-[1.2] tracking-tight" style={{ fontSize: it.size, color: INK[it.color ?? "ink"] }}>{it.text || <span className="faint">Type something</span>}</p>
+      return editing ? editor(it.text, { fontSize: it.size, lineHeight: 1.2, fontWeight: 600, color: INK[it.color ?? "ink"] }, "overflow-hidden", true) : (
+        <p className="whitespace-pre-wrap break-words font-semibold leading-[1.2] tracking-tight" style={{ fontSize: it.size, color: INK[it.color ?? "ink"] }}>{it.text || <span className="faint">Double-tap to type</span>}</p>
       );
     case "image":
       return (
@@ -728,9 +895,33 @@ function ItemBody({ it, editing, onEdit }: { it: Item; editing: boolean; onEdit:
       return <Sticker id={it.sticker} w={it.w} h={it.h} />;
     case "shape": {
       const c = SHAPE_COLORS[it.color] ?? SHAPE_COLORS.blue;
+      const fill = `color-mix(in srgb, ${c} 10%, transparent)`;
+      const stroke = `color-mix(in srgb, ${c} 55%, transparent)`;
+      if (it.shape === "rect") {
+        return (
+          <div className="size-full rounded-[18px] relative" style={{ background: fill, border: `2px solid ${stroke}` }}>
+            {editing ? editor(it.label ?? "", { padding: "10px 16px", height: SECTION_HEADER, fontSize: 15, fontWeight: 600, color: c }, "overflow-hidden whitespace-nowrap") : (
+              <span className="absolute left-4 top-2.5 right-4 flex items-center gap-2 text-[15px] font-semibold truncate" style={{ color: c }}>
+                <span className="truncate">{it.label || <span className="opacity-50">Untitled section</span>}</span>
+                {count != null && <span className="chip h-5 text-[11px] shrink-0">{count} inside</span>}
+              </span>
+            )}
+          </div>
+        );
+      }
+      const pad = Math.max(8, it.h / 2 - 12);
       return (
-        <div className={clsx("size-full", it.shape === "ellipse" ? "rounded-[50%]" : "rounded-[18px]")} style={{ background: `color-mix(in srgb, ${c} 10%, transparent)`, border: `2px solid color-mix(in srgb, ${c} 55%, transparent)` }}>
-          {editing ? editor(it.label ?? "", { padding: "10px 16px", height: 44, fontSize: 15, fontWeight: 600, color: c }) : <span className="absolute left-4 top-2.5 text-[15px] font-semibold" style={{ color: c }}>{it.label}</span>}
+        <div className="size-full relative">
+          {it.shape === "ellipse" ? (
+            <div className="absolute inset-0 rounded-[50%]" style={{ background: fill, border: `2px solid ${stroke}` }} />
+          ) : (
+            <svg className="absolute inset-0 overflow-visible" width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
+              <polygon points="50,1 99,50 50,99 1,50" fill={fill} stroke={stroke} strokeWidth={2} vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+            </svg>
+          )}
+          {editing ? editor(it.label ?? "", { padding: `${pad}px 18% 8px`, textAlign: "center", fontSize: 16, fontWeight: 600, lineHeight: 1.3, color: c }, "overflow-hidden") : (
+            <span className="absolute inset-0 grid place-items-center text-center px-[18%] text-base font-semibold leading-[1.3] break-words" style={{ color: c }}>{it.label}</span>
+          )}
         </div>
       );
     }

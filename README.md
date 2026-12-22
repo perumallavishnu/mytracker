@@ -15,12 +15,12 @@ Built with Next.js 16 (App Router), React 19, Tailwind v4, Drizzle ORM on **Neon
 | **Study plan** | Tracks with topics (todo → learning → review → done), weekly hours, a spaced review queue |
 | **Year goals** | Goals per area with quarterly milestones, progress vs the year's pace |
 | **Health** | Sleep, water, steps, workout, meals and protein, mood and energy. Autosaves; 14-day charts |
-| **Vision board** | Infinite canvas: notes, text, images (drop, paste or upload), stickers, sections, bound arrows, freehand pen; zoom, pan, multi-select, undo. Everything is saved to the database |
+| **Vision board** | Infinite canvas: notes, text, images (drop, paste or upload), stickers, drawn shapes (sections, circles, diamonds), bound arrows, freehand pen; zoom, pan, multi-select, undo. Double-tap (or double-click) a note, text or shape to write in it, or empty space for a new note. Sections carry what's inside them when moved; double-tap a section's header to rename it, or its body to add a note inside. Everything is saved to the database |
 | **Reminders** | One-off, daily, weekday, weekly and hourly reminders, delivered by in-app toast, desktop notification and email |
 | **Playbook** | A research-based weekday routine for a software engineer (adds blocks as reminders in one click) and a weekly review |
 | **Settings** | Profile, timezone, email and morning digest, targets, JSON export |
 
-Press `⌘K` / `Ctrl K` anywhere for the command palette. The board has Figma-style shortcuts: `V H N T R A P S I`, `Space`-drag, `Ctrl`+scroll to zoom, `Ctrl Z/Y/D`, and `[`/`]` to change order.
+Press `⌘K` / `Ctrl K` anywhere for the command palette. The board has Figma-style shortcuts: `V H N T A P S I`, `R`/`O`/`D` for section, circle and diamond (drag to draw; hold `Shift` for equal sides), `Enter` to write in the selected item, `Space`-drag, `Ctrl`+scroll to zoom, `Ctrl Z/Y/D`, and `[`/`]` to change order.
 
 ## Run locally
 
