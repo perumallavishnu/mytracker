@@ -31,7 +31,21 @@ export const registry: Record<string, Entry> = {
   health: { table: s.healthLogs, pk: s.healthLogs.date },
   reviews: { table: s.reviews, pk: s.reviews.date },
   boards: { table: s.boards, pk: s.boards.id },
-  settings: { table: s.settings, pk: s.settings.id, readonly: ["lastDigestDate"] },
+  settings: {
+    table: s.settings,
+    pk: s.settings.id,
+    readonly: ["lastDigestDate"],
+    after: async (db, row) => {
+      // Reminder times are wall-clock times in the user's zone: re-plan them when the zone changes.
+      const tz = (row as s.Settings).timezone;
+      const now = new Date();
+      for (const r of await db.select().from(s.reminders).where(eq(s.reminders.active, true))) {
+        const next = nextFire(r, tz, now);
+        const iso = next?.toISOString() ?? null;
+        if (iso !== (r.nextAt ? new Date(r.nextAt).toISOString() : null)) await db.update(s.reminders).set({ nextAt: iso }).where(eq(s.reminders.id, r.id));
+      }
+    },
+  },
   reminders: {
     table: s.reminders,
     pk: s.reminders.id,
