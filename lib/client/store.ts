@@ -1,4 +1,5 @@
 "use client";
+import { useEffect, useRef } from "react";
 import useSWR, { mutate as globalMutate } from "swr";
 import { toast } from "sonner";
 import type * as T from "@/lib/db/schema";
@@ -35,12 +36,53 @@ export async function fetcher<R>(url: string): Promise<R> {
   return res.json();
 }
 
+/* ── Sync engine ────────────────────────────────────────────────────────────
+ * 1. Local-first: every change is written straight into the cached store, so the
+ *    UI updates in the same frame. The server is told in the background.
+ * 2. Ordered: writes to the same row run one after another (a per-row queue), so
+ *    "add topic, then change its status" reaches the server in that order.
+ * 3. Resilient: network errors, 429s and 5xx are retried with backoff. If a write
+ *    still fails, the store is reloaded from the server and a toast explains it.
+ * 4. No flicker: background revalidation pauses while writes are in flight, so a
+ *    stale server snapshot can never overwrite a change that is still being saved.
+ */
+let inFlight = 0;
+const queues = new Map<string, Promise<unknown>>();
+const listeners = new Set<(n: number) => void>();
+let refreshWhenIdle = false;
+const setInFlight = (d: number) => {
+  inFlight += d;
+  listeners.forEach((l) => l(inFlight));
+  if (inFlight === 0 && refreshWhenIdle) {
+    refreshWhenIdle = false;
+    void globalMutate(STORE_KEY);
+  }
+};
+/** Reload the store from the server as soon as no writes are in flight. */
+const refreshSoon = () => {
+  refreshWhenIdle = true;
+  if (inFlight === 0) setInFlight(0);
+};
+/** Number of writes still being saved (for a "Saving…" indicator). */
+export const onSyncChange = (l: (n: number) => void) => {
+  listeners.add(l);
+  return () => void listeners.delete(l);
+};
+export const pendingWrites = () => inFlight;
+
 export function useStore() {
   return useSWR<Store>(STORE_KEY, (k: string) => fetcher<Store>(`${k}?tz=${encodeURIComponent(tz())}`), {
     revalidateOnFocus: true,
     dedupingInterval: 4000,
     keepPreviousData: true,
+    isPaused: () => inFlight > 0,
   });
+}
+
+class HttpError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
 }
 
 async function send(method: string, url: string, body?: unknown) {
@@ -48,36 +90,53 @@ async function send(method: string, url: string, body?: unknown) {
     method,
     headers: body ? { "Content-Type": "application/json" } : undefined,
     body: body ? JSON.stringify(body) : undefined,
+    keepalive: true, // let the save finish even if the tab is closed right after
   });
+  if (res.status === 401) {
+    window.location.href = `/login?next=${encodeURIComponent(location.pathname)}`;
+    throw new HttpError("Signed out", 401);
+  }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error ?? `Request failed (${res.status})`);
+  if (!res.ok) throw new HttpError(data.error ?? `Request failed (${res.status})`, res.status);
   return data;
 }
 
+const retryable = (e: unknown) => !(e instanceof HttpError) || e.status === 429 || e.status >= 500;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function withRetry<R>(fn: () => Promise<R>, delays = [400, 1500, 4000]): Promise<R> {
+  for (let i = 0; ; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (i >= delays.length || !retryable(e)) throw e;
+      await sleep(delays[i]);
+    }
+  }
+}
+
 /**
- * Apply `change` to the cached store instantly, then run `request`.
- * On failure the cache rolls back and a toast explains what happened.
+ * Apply `change` to the cached store instantly, then run `request` in the background.
+ * `queueKey` (e.g. "topics:<id>") keeps writes to the same row in order.
  */
-export async function act<R = unknown>(change: (s: Store) => Store, request: () => Promise<R>, failMsg = "Couldn't save that change"): Promise<R | undefined> {
-  let result: R | undefined;
+export async function act<R = unknown>(change: (s: Store) => Store, request: () => Promise<R>, failMsg = "Couldn't save that change", queueKey?: string): Promise<R | undefined> {
+  void globalMutate<Store>(STORE_KEY, (cur) => (cur ? change(cur) : cur), { revalidate: false });
+  setInFlight(1);
+  const prev = (queueKey && queues.get(queueKey)) || Promise.resolve();
+  const run = prev.catch(() => undefined).then(() => withRetry(request));
+  if (queueKey) queues.set(queueKey, run);
+  let failed = false;
   try {
-    await globalMutate<Store>(
-      STORE_KEY,
-      async (current) => {
-        result = await request();
-        return current;
-      },
-      {
-        optimisticData: (cur) => (cur ? change(cur) : (cur as unknown as Store)),
-        rollbackOnError: true,
-        populateCache: false,
-        revalidate: false,
-      },
-    );
-    return result;
+    return await run;
   } catch (e) {
+    failed = true;
     toast.error(failMsg, { description: e instanceof Error ? e.message : undefined });
     return undefined;
+  } finally {
+    if (queueKey && queues.get(queueKey) === run) queues.delete(queueKey);
+    // A write was rejected: drop the optimistic state and reload the truth from the server.
+    if (failed) refreshWhenIdle = true;
+    setInFlight(-1);
   }
 }
 
@@ -110,13 +169,16 @@ function mergeServer(key: ListKey, row: Row) {
 
 export const db = {
   create<K extends ListKey>(key: K, row: Store[K][number]) {
+    const id = rowKey(key, row as Row);
     return act(
-      (s) => ({ ...s, [key]: [...(s[key] as Row[]), row] }),
+      (s) => ({ ...s, [key]: [...(s[key] as Row[]).filter((r) => rowKey(key, r) !== id), row] }),
       async () => {
-        const saved = await send("POST", `/api/data/${resourceOf[key]}`, row);
+        const saved = await send("POST", `/api/data/${resourceOf[key]}?upsert=1`, row);
         mergeServer(key, saved);
         return saved;
       },
+      "Couldn't add that",
+      `${key}:${id}`,
     );
   },
   upsert<K extends ListKey>(key: K, row: Partial<Store[K][number]> & Row) {
@@ -132,6 +194,8 @@ export const db = {
         mergeServer(key, saved);
         return saved;
       },
+      "Couldn't save that change",
+      `${key}:${k}`,
     );
   },
   update<K extends ListKey>(key: K, id: string, patch: Partial<Store[K][number]>) {
@@ -142,19 +206,36 @@ export const db = {
         if (key === "reminders" || key === "tasks") mergeServer(key, saved);
         return saved;
       },
+      "Couldn't save that change",
+      `${key}:${id}`,
     );
   },
   remove<K extends ListKey>(key: K, id: string) {
     return act(
       (s) => ({ ...s, [key]: (s[key] as Row[]).filter((r) => rowKey(key, r) !== id) }),
-      () => send("DELETE", `/api/data/${resourceOf[key]}/${encodeURIComponent(id)}`),
+      async () => {
+        try {
+          return await send("DELETE", `/api/data/${resourceOf[key]}/${encodeURIComponent(id)}`);
+        } catch (e) {
+          if (e instanceof HttpError && e.status === 404) return { ok: true }; // already gone
+          throw e;
+        }
+      },
       "Couldn't delete that",
+      `${key}:${id}`,
     );
   },
   settings(patch: Partial<T.Settings>) {
     return act(
       (s) => ({ ...s, settings: { ...s.settings, ...patch } }),
-      () => send("PATCH", `/api/data/settings/1`, patch),
+      async () => {
+        const saved = await send("PATCH", `/api/data/settings/1`, patch);
+        // Changing the timezone re-plans reminders on the server: pick up their new times.
+        if ("timezone" in patch) refreshSoon();
+        return saved;
+      },
+      "Couldn't save settings",
+      "settings",
     );
   },
   logHabit(habitId: string, date: string, count: number) {
@@ -165,9 +246,59 @@ export const db = {
         return { ...s, logs };
       },
       () => send("POST", "/api/habits/log", { habitId, date, count }),
+      "Couldn't save that check-in",
+      `log:${habitId}:${date}`,
     );
   },
 };
 
 export const uid = () => crypto.randomUUID();
 export { send };
+
+/* ── Instant start ──────────────────────────────────────────────────────────
+ * The last store snapshot is kept in localStorage. On the next visit it is painted
+ * right after hydration (no hydration mismatch), and fresh data replaces it as soon
+ * as /api/bootstrap answers — stale-while-revalidate across page loads.
+ */
+const SNAPSHOT_KEY = "lb.store.v1";
+const SNAPSHOT_MAX_AGE = 3 * 24 * 60 * 60 * 1000;
+
+export function clearStoreSnapshot() {
+  try {
+    localStorage.removeItem(SNAPSHOT_KEY);
+  } catch {}
+}
+
+export function useStoreSnapshot() {
+  const { data } = useSWR<Store>(STORE_KEY, null); // read-only subscription to the cache
+  const latest = useRef<Store | undefined>(undefined);
+  latest.current = data;
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(SNAPSHOT_KEY);
+      if (raw) {
+        const snap = JSON.parse(raw) as { at: number; data: Store };
+        if (Date.now() - snap.at < SNAPSHOT_MAX_AGE && !latest.current) {
+          // Paint the snapshot now, then revalidate against the server.
+          void globalMutate(STORE_KEY, snap.data, { revalidate: true });
+        }
+      }
+    } catch {}
+    const save = () => {
+      if (!latest.current) return;
+      try {
+        localStorage.setItem(SNAPSHOT_KEY, JSON.stringify({ at: Date.now(), data: latest.current }));
+      } catch {}
+    };
+    const onHide = () => document.visibilityState === "hidden" && save();
+    const timer = setInterval(save, 30000);
+    addEventListener("pagehide", save);
+    document.addEventListener("visibilitychange", onHide);
+    return () => {
+      clearInterval(timer);
+      removeEventListener("pagehide", save);
+      document.removeEventListener("visibilitychange", onHide);
+    };
+  }, []);
+}

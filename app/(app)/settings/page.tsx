@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Send, Download, LogOut, Check } from "lucide-react";
-import { useStore, db, send } from "@/lib/client/store";
+import { useStore, db, send, clearStoreSnapshot } from "@/lib/client/store";
 import { Card, PageHeader, Field } from "@/components/ui";
 import { useTheme } from "@/components/shell";
 import type { Settings, Targets } from "@/lib/db/schema";
@@ -114,7 +114,7 @@ export default function SettingsPage() {
         <Card title="Data">
           <div className="flex flex-wrap gap-2">
             <button className="btn" onClick={exportData}><Download size={15} /> Export everything (JSON)</button>
-            {data.env.auth && <button className="btn btn-ghost" onClick={async () => { await fetch("/api/auth/logout", { method: "POST" }); location.href = "/login"; }}><LogOut size={15} /> Sign out</button>}
+            {data.env.auth && <button className="btn btn-ghost" onClick={async () => { clearStoreSnapshot(); await fetch("/api/auth/logout", { method: "POST" }); location.href = "/login"; }}><LogOut size={15} /> Sign out</button>}
           </div>
           {!data.env.auth && <p className="text-xs text-warn mt-3">No passcode set. Add <code className="num">APP_PASSWORD</code> in Vercel before sharing the URL. Anyone with the link could open this board.</p>}
         </Card>

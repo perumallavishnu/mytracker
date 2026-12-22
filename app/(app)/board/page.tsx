@@ -54,6 +54,7 @@ export default function BoardPage() {
   const current = boards.find((b) => b.id === id);
   return (
     <div className="relative">
+      <h1 className="sr-only">Vision board</h1>
       <div data-ui className="absolute top-4 left-4 z-30">
         <button className="card h-10 px-3 flex items-center gap-2 font-semibold text-sm shadow-lg cursor-pointer" onClick={() => setMenu((m) => !m)} aria-expanded={menu}>
           {current?.name ?? "Board"} <ChevronDown size={15} className="faint" />

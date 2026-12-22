@@ -9,7 +9,7 @@ import {
   LayoutDashboard, CheckCircle2, ListTodo, Timer as TimerIcon, GraduationCap, Target, HeartPulse, Shapes, BellRing, Compass,
   Settings, Bell, Moon, Sun, Menu, X, Pause, Play, Square, Search, Plus, CornerDownLeft,
 } from "lucide-react";
-import { useStore, fetcher, db, uid } from "@/lib/client/store";
+import { useStore, fetcher, db, uid, useStoreSnapshot, onSyncChange } from "@/lib/client/store";
 import { buildLogMap, xpTotals } from "@/lib/stats";
 import { today } from "@/lib/time";
 import { TimerProvider, useTimer, fmtClock, notify } from "./timer";
@@ -273,6 +273,26 @@ function Command({ open, onClose }: { open: boolean; onClose: () => void }) {
   );
 }
 
+/** Shows "Saving…" only when a save takes longer than 400 ms, so quick saves never flicker. */
+function SyncStatus() {
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const off = onSyncChange((n) => {
+      clearTimeout(t);
+      if (n > 0) t = setTimeout(() => setSaving(true), 400);
+      else setSaving(false);
+    });
+    return () => { off(); clearTimeout(t); };
+  }, []);
+  return (
+    <span aria-live="polite" className={clsx("hidden sm:flex items-center gap-1.5 text-xs muted mr-1 transition-opacity duration-200", saving ? "opacity-100" : "opacity-0")}>
+      <span className="size-1.5 rounded-full bg-accent animate-pulse" aria-hidden />
+      {saving ? "Saving…" : ""}
+    </span>
+  );
+}
+
 function Topbar({ onMenu, onCommand }: { onMenu: () => void; onCommand: () => void }) {
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
@@ -288,6 +308,7 @@ function Topbar({ onMenu, onCommand }: { onMenu: () => void; onCommand: () => vo
         <Search size={15} /> Search or add a task <kbd className="ml-auto chip h-5 text-[11px]">⌘K</kbd>
       </button>
       <div className="ml-auto flex items-center gap-1">
+        <SyncStatus />
         {now && <span className="hidden md:block text-sm muted mr-2 num">{now.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })} · {now.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}</span>}
         <button className="btn btn-ghost btn-icon sm:hidden" onClick={onCommand} aria-label="Search"><Search size={19} /></button>
         <Inbox />
@@ -297,6 +318,7 @@ function Topbar({ onMenu, onCommand }: { onMenu: () => void; onCommand: () => vo
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
+  useStoreSnapshot();
   const [menu, setMenu] = useState(false);
   const [cmd, setCmd] = useState(false);
   const path = usePathname();
