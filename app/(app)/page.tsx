@@ -218,21 +218,33 @@ export default function Today() {
         </Card>
 
         <Card title="Monthly habit heatmap" className="lg:col-span-5" action={<Link href="/habits" className="btn btn-ghost btn-sm">Open</Link>}>
-          <Heatmap
-            rows={heatRows}
-            days={days}
-            todayKey={today}
-            value={(id, d) => {
-              const h = calc.active.find((x) => x.id === id)!;
-              if (d > today || !isScheduled(h, d)) return null;
-              return Math.min(1, (logs.get(logKey(id, d)) ?? 0) / h.target);
-            }}
-            onCell={(id, d) => {
-              const h = calc.active.find((x) => x.id === id)!;
-              const c = logs.get(logKey(id, d)) ?? 0;
-              db.logHabit(id, d, c >= h.target ? 0 : h.target);
-            }}
-          />
+          {heatRows.length === 0 ? (
+            <div>
+              <div className="opacity-60" aria-hidden>
+                <Heatmap rows={Array.from({ length: 5 }, (_, k) => ({ id: `empty-${k}`, label: ["Habit one", "Habit two", "Habit three", "Habit four", "Habit five"][k] }))} days={days} todayKey={today} value={(_, d) => (d > today ? null : 0)} />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 mt-3 rounded-xl border border-dashed border-line px-3.5 py-2.5">
+                <p className="text-sm"><span className="font-medium">No habits yet.</span> <span className="muted">Each habit gets a row, and every day you do it fills a box.</span></p>
+                <Link href="/habits" className="btn btn-primary btn-sm"><Plus size={14} /> Add a habit</Link>
+              </div>
+            </div>
+          ) : (
+            <Heatmap
+              rows={heatRows}
+              days={days}
+              todayKey={today}
+              value={(id, d) => {
+                const h = calc.active.find((x) => x.id === id)!;
+                if (d > today || !isScheduled(h, d)) return null;
+                return Math.min(1, (logs.get(logKey(id, d)) ?? 0) / h.target);
+              }}
+              onCell={(id, d) => {
+                const h = calc.active.find((x) => x.id === id)!;
+                const c = logs.get(logKey(id, d)) ?? 0;
+                db.logHabit(id, d, c >= h.target ? 0 : h.target);
+              }}
+            />
+          )}
           <div className="flex items-center gap-1.5 mt-3 text-[11px] faint">
             Less {[0, 0.25, 0.5, 0.75, 1].map((v) => <span key={v} className="size-3 rounded-[3px]" style={{ background: v ? `color-mix(in srgb, var(--accent) ${25 + v * 75}%, var(--surface-3))` : "var(--surface-3)" }} />)} More
           </div>

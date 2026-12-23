@@ -6,7 +6,7 @@ import { useStore, db } from "@/lib/client/store";
 import { AREA_LIST, AREA_META, areaVar, focusMinutes } from "@/lib/stats";
 import { today as todayStr, addDays, startOfWeek } from "@/lib/time";
 import { Card, PageHeader, Seg, Field, Figure } from "@/components/ui";
-import { Bars } from "@/components/charts";
+import { TimeChart } from "@/components/health-charts";
 import { useTimer, fmtClock, type TimerMode } from "@/components/timer";
 import type { Area } from "@/lib/db/schema";
 
@@ -29,7 +29,7 @@ export default function FocusPage() {
     const ws = startOfWeek(today);
     return Array.from({ length: 7 }, (_, i) => {
       const d = addDays(ws, i);
-      return { key: d, label: new Date(`${d}T12:00`).toLocaleDateString(undefined, { weekday: "short" }), value: d > today ? null : focusMinutes(data, d, d) };
+      return { key: d, label: new Date(`${d}T12:00`).toLocaleDateString(undefined, { weekday: "short" }), full: new Date(`${d}T12:00`).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" }), value: d > today ? null : focusMinutes(data, d, d) };
     });
   }, [data, today]);
 
@@ -130,7 +130,7 @@ export default function FocusPage() {
 
         <div className="lg:col-span-5 space-y-4">
           <Card title="This week" action={<span className="chip num">{Math.floor(weekMin / 60)} h {weekMin % 60} m</span>}>
-            <Bars data={week} target={data?.settings.targets.focusMinDay} color="var(--area-skills)" format={(n) => `${n}m`} />
+            <TimeChart data={week} kind="bar" highlight={today} target={data?.settings.targets.focusMinDay} color="var(--area-skills)" format={(n) => `${n} min`} tickFormat={(n) => `${n}m`} height={180} empty="Start a focus session to fill this week" />
             <div className="flex flex-wrap gap-2 mt-3">
               {byArea.map(({ a, m }) => <span key={a} className="chip"><span className="size-2 rounded-full" style={{ background: areaVar(a) }} />{AREA_META[a].short} <span className="num">{m}m</span></span>)}
             </div>

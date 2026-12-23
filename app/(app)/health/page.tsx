@@ -5,8 +5,36 @@ import { ChevronLeft, ChevronRight, Moon, Droplet, Footprints, Dumbbell, Smile, 
 import { useStore, db, uid } from "@/lib/client/store";
 import { today as todayStr, addDays, startOfWeek } from "@/lib/time";
 import { Card, PageHeader, Field, Stepper, Scale, Ring, Bar } from "@/components/ui";
-import { Bars, Line } from "@/components/charts";
+import { TimeChart, Summary, WaterTank, waterTone, type Point } from "@/components/health-charts";
 import type { HealthLog, Meal } from "@/lib/db/schema";
+
+const round1 = (n: number) => Math.round(n * 10) / 10;
+const MOODS: Record<number, string> = { 1: "Low", 2: "Meh", 3: "Okay", 4: "Good", 5: "Great" };
+
+/** Latest, average and best (or days on target) of the days that have an entry. */
+function stats(points: Point[], fmt: (n: number) => string, o: { last: string; hit?: (v: number) => boolean; hitLabel?: string; best?: boolean; avgFormat?: (n: number) => string }) {
+  const vals = points.map((p) => p.value).filter((v): v is number => v != null);
+  const last = [...points].reverse().find((p) => p.value != null);
+  const avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+  const items: { label: string; value: string; note?: string }[] = [
+    { label: o.last, value: last ? fmt(last.value!) : "–", note: last?.full },
+    { label: "Average", value: avg == null ? "–" : (o.avgFormat ?? fmt)(avg), note: vals.length ? `${vals.length} logged days` : undefined },
+  ];
+  if (o.hit) items.push({ label: o.hitLabel ?? "On target", value: vals.length ? `${vals.filter(o.hit).length} of ${vals.length}` : "–" });
+  else items.push({ label: "Best", value: vals.length ? fmt(Math.max(...vals)) : "–" });
+  return items;
+}
+function weightStats(points: Point[]) {
+  const logged = points.filter((p) => p.value != null);
+  const first = logged[0]?.value, last = logged[logged.length - 1]?.value;
+  const change = first != null && last != null && logged.length > 1 ? round1(last - first) : null;
+  const vals = logged.map((p) => p.value!);
+  return [
+    { label: "Latest", value: last != null ? `${round1(last)} kg` : "–", note: logged[logged.length - 1]?.full },
+    { label: "30-day change", value: change == null ? "–" : `${change > 0 ? "+" : ""}${change} kg` },
+    { label: "Range", value: vals.length ? `${round1(Math.min(...vals))}–${round1(Math.max(...vals))}` : "–" },
+  ];
+}
 
 const empty = (date: string): HealthLog => ({ date, sleepHours: null, sleepQuality: null, bedtime: null, waketime: null, waterMl: 0, steps: null, workoutMin: 0, workoutType: "", meals: [], mood: null, energy: null, weightKg: null, notes: "", updatedAt: "" });
 const KIND: Record<Meal["kind"], { label: string; color: string }> = { whole: { label: "Whole food", color: "var(--success)" }, balanced: { label: "Balanced", color: "var(--area-food)" }, junk: { label: "Junk", color: "var(--danger)" } };
@@ -40,22 +68,27 @@ export default function HealthPage() {
 
   const series = useMemo(() => {
     if (!data) return null;
-    const days = Array.from({ length: 14 }, (_, i) => addDays(today, i - 13));
+    // The day being edited shows its unsaved values straight away.
     const by = new Map(data.health.map((h) => [h.date, h]));
-    const lab = (d: string) => new Date(`${d}T12:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" });
-    const pick = (f: (h: HealthLog) => number | null) => days.map((d) => ({ key: d, label: String(Number(d.slice(8))), value: by.get(d) ? f(by.get(d)!) : null }));
+    if (draft) by.set(draft.date, draft);
+    const days14 = Array.from({ length: 14 }, (_, i) => addDays(today, i - 13));
+    const days30 = Array.from({ length: 30 }, (_, i) => addDays(today, i - 29));
+    const full = (d: string) => new Date(`${d}T12:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+    const short = (d: string) => new Date(`${d}T12:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+    const make = (days: string[], f: (h: HealthLog) => number | null, label = (d: string) => String(Number(d.slice(8)))): Point[] =>
+      days.map((d) => { const h = by.get(d); const v = h ? f(h) : null; return { key: d, label: label(d), full: full(d), value: v }; });
     const ws = startOfWeek(today);
-    const weekWorkout = data.health.filter((h) => h.date >= ws).reduce((a, h) => a + h.workoutMin, 0);
-    const weights = Array.from({ length: 30 }, (_, i) => addDays(today, i - 29)).map((d) => ({ key: d, label: lab(d), value: by.get(d)?.weightKg ?? null }));
+    const weekWorkout = data.health.filter((h) => h.date >= ws && h.date !== draft?.date).reduce((a, h) => a + h.workoutMin, 0) + (draft && draft.date >= ws ? draft.workoutMin : 0);
     return {
-      sleep: pick((h) => h.sleepHours),
-      water: pick((h) => (h.waterMl ? +(h.waterMl / 1000).toFixed(2) : null)),
-      steps: pick((h) => h.steps),
-      mood: days.map((d) => ({ key: d, label: lab(d), value: by.get(d)?.mood ?? null })),
-      weights,
+      sleep: make(days14, (h) => h.sleepHours),
+      water: make(days14, (h) => (h.waterMl ? h.waterMl : null)),
+      steps: make(days14, (h) => h.steps),
+      workout: make(days14, (h) => (h.workoutMin ? h.workoutMin : null)),
+      mood: make(days14, (h) => h.mood),
+      weights: make(days30, (h) => h.weightKg, short),
       weekWorkout,
     };
-  }, [data, today]);
+  }, [data, today, draft]);
 
   if (!data || !draft || !series) return <div className="skeleton h-96" />;
   const t = data.settings.targets;
@@ -152,14 +185,51 @@ export default function HealthPage() {
           <Field label="Notes" className="mt-4"><textarea className="input" rows={2} value={draft.notes} onChange={(e) => set("notes", e.target.value)} placeholder="Headache after lunch? Great run? Note it." /></Field>
         </Card>
         <Card className="lg:col-span-7" title="Sleep · last 14 days" action={<span className="text-xs muted">target {t.sleepHours} h</span>}>
-          <Bars data={series.sleep} target={t.sleepHours} max={10} color="var(--area-sleep)" format={(n) => `${n}h`} height={170} />
+          <Summary items={stats(series.sleep, (n) => `${round1(n)} h`, { last: "Last night", hit: (v) => v >= t.sleepHours, hitLabel: "On target" })} />
+          <TimeChart data={series.sleep} kind="bar" color="var(--area-sleep)" target={t.sleepHours} max={Math.max(10, t.sleepHours + 1)} format={(n) => `${round1(n)} h`} height={190} empty="Log sleep on the left to see your nights here" />
         </Card>
       </div>
-      <div className="grid md:grid-cols-2 xl:grid-cols-4 gap-4">
-        <Card title="Water (L)"><Bars data={series.water} target={t.waterMl / 1000} color="var(--area-study)" format={(n) => `${n}L`} height={110} /></Card>
-        <Card title="Steps"><Line data={series.steps} min={0} color="var(--area-fitness)" format={(n) => n.toLocaleString()} /></Card>
-        <Card title="Mood"><Line data={series.mood} min={1} max={5} color="var(--area-mind)" /></Card>
-        <Card title="Weight · 30 days"><Line data={series.weights} color="var(--area-life)" format={(n) => `${n} kg`} /></Card>
+      <div className="grid lg:grid-cols-2 gap-4">
+        <Card className="lg:col-span-2" title={<h2 className="card-title flex items-center gap-2"><Droplet size={16} className="text-study" />Water · last 14 days</h2>} action={<span className="text-xs muted num">target {(t.waterMl / 1000).toFixed(1)} L a day</span>}>
+          <div className="grid md:grid-cols-[auto_1fr] gap-6 items-center">
+            <div className="flex flex-col items-center gap-3 px-2">
+              <WaterTank ml={draft.waterMl} target={t.waterMl} size={200} />
+              <div className="text-center">
+                <p className="num text-lg font-semibold">{(draft.waterMl / 1000).toFixed(2)} <span className="text-sm muted font-normal">/ {(t.waterMl / 1000).toFixed(1)} L</span></p>
+                <p className="text-xs muted">{date === today ? "today" : new Date(`${date}T12:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })} · {draft.waterMl >= t.waterMl ? "target reached" : `${((t.waterMl - draft.waterMl) / 1000).toFixed(2)} L to go`}</p>
+              </div>
+              <div className="flex gap-2">
+                <button className="btn btn-sm" onClick={() => set("waterMl", Math.max(0, draft.waterMl - 250))} disabled={draft.waterMl <= 0} aria-label="Remove a glass (250 ml)">− 250 ml</button>
+                <button className="btn btn-sm btn-primary" onClick={() => set("waterMl", draft.waterMl + 250)} aria-label="Add a glass (250 ml)">+ 250 ml</button>
+              </div>
+            </div>
+            <div className="min-w-0">
+              <Summary items={stats(series.water, (n) => `${(n / 1000).toFixed(2)} L`, { last: "Latest", hit: (v) => v >= t.waterMl, hitLabel: "On target" })} />
+              <TimeChart data={series.water} kind="bar" color="var(--area-study)" colorOf={(v) => waterTone(v, t.waterMl)} target={t.waterMl} format={(n) => `${(n / 1000).toFixed(2)} L`} tickFormat={(n) => `${+(n / 1000).toFixed(1)}L`} height={200} empty="Tap + 250 ml or the glasses above to start" />
+              <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-[11px] muted">
+                {[["var(--danger)", "under 30%"], ["var(--warn)", "30–60%"], ["var(--success)", "60–99%"], ["var(--area-study)", "target reached"]].map(([c, l]) => (
+                  <span key={l} className="flex items-center gap-1.5"><span className="size-2.5 rounded-[3px]" style={{ background: c }} />{l}</span>
+                ))}
+              </div>
+            </div>
+          </div>
+        </Card>
+        <Card title={<h2 className="card-title flex items-center gap-2"><Footprints size={16} className="text-fitness" />Steps · last 14 days</h2>} action={<span className="text-xs muted num">target {t.steps.toLocaleString()}</span>}>
+          <Summary items={stats(series.steps, (n) => Math.round(n).toLocaleString(), { last: "Latest", hit: (v) => v >= t.steps, hitLabel: "On target" })} />
+          <TimeChart data={series.steps} kind="line" zero color="var(--area-fitness)" target={t.steps} format={(n) => `${Math.round(n).toLocaleString()} steps`} empty="Log steps above to see the trend" />
+        </Card>
+        <Card title={<h2 className="card-title flex items-center gap-2"><Dumbbell size={16} className="text-fitness" />Workout · last 14 days</h2>} action={<span className="text-xs muted num">{series.weekWorkout}/{t.workoutMinWeek} min this week</span>}>
+          <Summary items={stats(series.workout, (n) => `${Math.round(n)} min`, { last: "Latest", best: true })} />
+          <TimeChart data={series.workout} kind="bar" color="var(--area-fitness)" format={(n) => `${Math.round(n)} min`} empty="Log a workout above to see it here" />
+        </Card>
+        <Card title={<h2 className="card-title flex items-center gap-2"><Smile size={16} className="text-mind" />Mood · last 14 days</h2>}>
+          <Summary items={stats(series.mood, (n) => MOODS[Math.round(n)] ?? round1(n).toString(), { last: "Latest", avgFormat: (n) => `${round1(n)} / 5` })} />
+          <TimeChart data={series.mood} kind="line" color="var(--area-mind)" min={1} max={5} yLabels={MOODS} format={(n) => `${MOODS[n] ?? n} (${n}/5)`} empty="Rate your mood above to see the trend" />
+        </Card>
+        <Card title={<h2 className="card-title flex items-center gap-2"><ScaleIcon size={16} className="text-life" />Weight · last 30 days</h2>}>
+          <Summary items={weightStats(series.weights)} />
+          <TimeChart data={series.weights} kind="line" color="var(--area-life)" format={(n) => `${round1(n)} kg`} tickFormat={(n) => `${round1(n)}`} empty="Log your weight above to see the trend" />
+        </Card>
       </div>
     </>
   );
