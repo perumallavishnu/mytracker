@@ -127,7 +127,7 @@ export default function PlaybookPage() {
               <Field label="One focus for next week"><input className="input" value={rev.nextFocus} onChange={(e) => setRev({ ...rev, nextFocus: e.target.value })} /></Field>
               <div className="field">
                 <span className="label">How was the week? (1–10)</span>
-                <div className="flex gap-1">{Array.from({ length: 10 }, (_, i) => i + 1).map((n) => <button key={n} type="button" aria-pressed={rev.score === n} onClick={() => setRev({ ...rev, score: n })} className={clsx("flex-1 h-8 rounded-md text-xs num font-medium cursor-pointer", rev.score != null && n <= rev.score ? "bg-accent text-white" : "bg-surface-3 text-ink-2")}>{n}</button>)}</div>
+                <div className="flex gap-1">{Array.from({ length: 10 }, (_, i) => i + 1).map((n) => <button key={n} type="button" aria-pressed={rev.score === n} onClick={() => setRev({ ...rev, score: n })} className={clsx("flex-1 h-8 rounded-md text-xs num font-medium cursor-pointer", rev.score != null && n <= rev.score ? "bg-accent text-on-accent" : "bg-surface-3 text-ink-2")}>{n}</button>)}</div>
               </div>
               <button className="btn btn-primary w-full"><Save size={15} /> Save review</button>
             </form>

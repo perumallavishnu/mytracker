@@ -103,7 +103,7 @@ export default function FocusPage() {
                 <div className="field sm:col-span-2">
                   <span className="label">{mode === "pomodoro" ? "Focus length" : "Minutes"}</span>
                   <div className="flex flex-wrap gap-1.5">
-                    {PRESETS[mode].map((m) => <button key={m} type="button" aria-pressed={minutes === m} onClick={() => setMinutes(m)} className={clsx("h-9 px-3 rounded-lg text-sm num font-medium border cursor-pointer", minutes === m ? "bg-accent text-white border-accent" : "border-line bg-surface-2 hover:border-line-strong")}>{m}m</button>)}
+                    {PRESETS[mode].map((m) => <button key={m} type="button" aria-pressed={minutes === m} onClick={() => setMinutes(m)} className={clsx("h-9 px-3 rounded-lg text-sm num font-medium border cursor-pointer", minutes === m ? "bg-accent text-on-accent border-accent" : "border-line bg-surface-2 hover:border-line-strong")}>{m}m</button>)}
                     <input className="input num !w-24 !h-9" type="number" min={1} max={480} value={minutes} onChange={(e) => setMinutes(Math.max(1, Number(e.target.value) || 25))} aria-label="Custom minutes" />
                     {mode === "pomodoro" && <select className="input !w-auto !h-9 ml-auto" value={breakMin} onChange={(e) => setBreakMin(Number(e.target.value))} aria-label="Break length">{[5, 10, 15].map((b) => <option key={b} value={b}>{b}-min break</option>)}</select>}
                   </div>

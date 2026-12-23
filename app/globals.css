@@ -4,6 +4,7 @@
 @import "@fontsource/fira-sans/600.css";
 @import "@fontsource/fira-sans/700.css";
 @import "@fontsource-variable/fira-code";
+@import "@fontsource-variable/nunito";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -43,6 +44,15 @@
   --hairline-edge: #66718d;
   --hairline-mid: #a3adc4;
   --hairline-lo: #dfe4ee;
+
+  --r-card: 18px;
+  --r-btn: 11px;
+  --font-ui: "Fira Sans";
+  /* Charm colours (decorations in the charm themes) */
+  --charm-1: var(--accent);
+  --charm-2: var(--area-mind);
+  --charm-3: var(--area-food);
+  --charm-opacity: 0;
 
   color-scheme: light;
 }
@@ -85,6 +95,172 @@
   color-scheme: dark;
 }
 
+/* ---------- Charm themes ----------
+ * Palettes adapted from public references: pastel/kawaii pink (Figma "pastel pink", Mobbin
+ * "cotton candy pink"), lavender haze palettes, sage/matcha cottagecore palettes, and
+ * Catppuccin Mocha (MIT, catppuccin.com). Text colours are darkened/lightened to meet WCAG AA.
+ */
+[data-theme="pink"] {
+  --bg: #fff4f8;
+  --bg-2: #ffeaf2;
+  --surface: #ffffff;
+  --surface-2: #fff7fa;
+  --surface-3: #ffe9f1;
+  --line: #f9d8e4;
+  --line-strong: #f2bdd0;
+  --text: #4a1832;
+  --text-2: #7a3a5b;
+  --text-3: #95587a;
+  --accent: #cc2d70;
+  --accent-2: #b92664;
+  --accent-soft: #ffe0ec;
+  --on-accent: #ffffff;
+  --danger: #cf2f4d;
+  --success: #21835a;
+  --warn: #b86e00;
+  --shadow: 0 1px 2px rgb(214 55 122 / 0.06), 0 10px 26px -14px rgb(214 55 122 / 0.28);
+  --shadow-lg: 0 26px 60px -24px rgb(122 30 70 / 0.35);
+  --area-work: #e2548f;
+  --area-skills: #a463e0;
+  --area-study: #2fa7c4;
+  --area-fitness: #4caf6e;
+  --area-food: #ef9a2e;
+  --area-sleep: #7d7cf0;
+  --area-mind: #ff6fae;
+  --area-life: #ff8a5b;
+  --hairline-hi: #4a1832;
+  --hairline-edge: #c0729a;
+  --hairline-mid: #eeb3cb;
+  --hairline-lo: #ffe6ef;
+  --r-card: 22px;
+  --r-btn: 14px;
+  --font-ui: "Nunito Variable";
+  --charm-1: #ff7eb3;
+  --charm-2: #ffb3cf;
+  --charm-3: #ffd166;
+  --charm-opacity: 0.55;
+}
+[data-theme="lavender"] {
+  --bg: #f6f2ff;
+  --bg-2: #eee8fd;
+  --surface: #fffdff;
+  --surface-2: #f9f6ff;
+  --surface-3: #efe9fc;
+  --line: #e3daf7;
+  --line-strong: #cdbfee;
+  --text: #2c2147;
+  --text-2: #56477a;
+  --text-3: #6a5b90;
+  --accent: #7353d1;
+  --accent-2: #5e3fbd;
+  --accent-soft: #ebe4ff;
+  --on-accent: #ffffff;
+  --danger: #cf3358;
+  --success: #21835a;
+  --warn: #b26d00;
+  --shadow: 0 1px 2px rgb(115 83 209 / 0.06), 0 10px 26px -14px rgb(115 83 209 / 0.28);
+  --shadow-lg: 0 26px 60px -24px rgb(60 40 120 / 0.35);
+  --area-work: #6f86ff;
+  --area-skills: #a873ef;
+  --area-study: #3fb0dd;
+  --area-fitness: #4fb487;
+  --area-food: #eda448;
+  --area-sleep: #8f7bd8;
+  --area-mind: #ee7fb8;
+  --area-life: #f28c6b;
+  --hairline-hi: #2c2147;
+  --hairline-edge: #8f7bb8;
+  --hairline-mid: #c9bcec;
+  --hairline-lo: #efe9fd;
+  --r-card: 22px;
+  --r-btn: 14px;
+  --font-ui: "Nunito Variable";
+  --charm-1: #b9a7f0;
+  --charm-2: #ffd6e8;
+  --charm-3: #ffe8a3;
+  --charm-opacity: 0.6;
+}
+[data-theme="matcha"] {
+  --bg: #f6f2e7;
+  --bg-2: #eee8d6;
+  --surface: #fffdf6;
+  --surface-2: #faf6ec;
+  --surface-3: #f0eadb;
+  --line: #e3dac3;
+  --line-strong: #cfc3a4;
+  --text: #263a2b;
+  --text-2: #4a5e4d;
+  --text-3: #56685a;
+  --accent: #557a48;
+  --accent-2: #44663a;
+  --accent-soft: #e2ecd3;
+  --on-accent: #ffffff;
+  --danger: #c0392b;
+  --success: #2d7740;
+  --warn: #a8690a;
+  --shadow: 0 1px 2px rgb(63 91 74 / 0.06), 0 10px 26px -14px rgb(63 91 74 / 0.28);
+  --shadow-lg: 0 26px 60px -24px rgb(38 58 43 / 0.35);
+  --area-work: #4e8a6d;
+  --area-skills: #8a6cb4;
+  --area-study: #3f95a6;
+  --area-fitness: #77a33a;
+  --area-food: #d0943a;
+  --area-sleep: #6a7db8;
+  --area-mind: #c9738f;
+  --area-life: #cf7643;
+  --hairline-hi: #263a2b;
+  --hairline-edge: #6f8b6e;
+  --hairline-mid: #b9c7a8;
+  --hairline-lo: #ece6d3;
+  --r-card: 22px;
+  --r-btn: 14px;
+  --font-ui: "Nunito Variable";
+  --charm-1: #9ab48f;
+  --charm-2: #f2c6c2;
+  --charm-3: #f3d58a;
+  --charm-opacity: 0.6;
+}
+/* Catppuccin Mocha */
+[data-theme="mocha"] {
+  --bg: #11111b;
+  --bg-2: #181825;
+  --surface: #1e1e2e;
+  --surface-2: #24243a;
+  --surface-3: #313244;
+  --line: #2c2d40;
+  --line-strong: #45475a;
+  --text: #cdd6f4;
+  --text-2: #bac2de;
+  --text-3: #a6adc8;
+  --accent: #cba6f7;
+  --accent-2: #b4befe;
+  --accent-soft: #33294a;
+  --on-accent: #1e1e2e;
+  --danger: #f38ba8;
+  --success: #a6e3a1;
+  --warn: #f9e2af;
+  --shadow: 0 1px 0 rgb(255 255 255 / 0.02) inset, 0 10px 30px -18px rgb(0 0 0 / 0.8);
+  --shadow-lg: 0 30px 80px -30px rgb(0 0 0 / 0.9);
+  --area-work: #89b4fa;
+  --area-skills: #cba6f7;
+  --area-study: #94e2d5;
+  --area-fitness: #a6e3a1;
+  --area-food: #fab387;
+  --area-sleep: #b4befe;
+  --area-mind: #f5c2e7;
+  --area-life: #eba0ac;
+  --hairline-hi: #cdd6f4;
+  --hairline-edge: #9399b2;
+  --hairline-mid: #585b70;
+  --hairline-lo: #313244;
+  --r-card: 20px;
+  --r-btn: 13px;
+  --charm-1: #f5c2e7;
+  --charm-2: #cba6f7;
+  --charm-3: #f9e2af;
+  --charm-opacity: 0.4;
+}
+
 @theme inline {
   --color-bg: var(--bg);
   --color-bg-2: var(--bg-2);
@@ -110,7 +286,8 @@
   --color-sleep: var(--area-sleep);
   --color-mind: var(--area-mind);
   --color-life: var(--area-life);
-  --font-sans: "Fira Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-ui), "Fira Sans", ui-sans-serif, system-ui, sans-serif;
+  --color-on-accent: var(--on-accent);
   --font-mono: "Fira Code Variable", ui-monospace, monospace;
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -163,7 +340,7 @@ h3 {
   .card {
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 18px;
+    border-radius: var(--r-card);
     box-shadow: var(--shadow);
   }
   .card-title {
@@ -186,7 +363,7 @@ h3 {
     gap: 8px;
     height: 38px;
     padding: 0 14px;
-    border-radius: 11px;
+    border-radius: var(--r-btn);
     font-size: 14px;
     font-weight: 500;
     white-space: nowrap;
@@ -262,7 +439,7 @@ h3 {
     height: 40px;
     width: 100%;
     padding: 0 12px;
-    border-radius: 11px;
+    border-radius: var(--r-btn);
     border: 1px solid var(--line);
     background: var(--surface-2);
     color: var(--text);
@@ -421,4 +598,41 @@ dialog.sheet[open] {
 @utility no-scrollbar {
   scrollbar-width: none;
   &::-webkit-scrollbar { display: none; }
+}
+
+/* ---------- Charms ---------- */
+.charm-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  overflow: hidden;
+  opacity: var(--charm-opacity);
+}
+.charm-float {
+  position: absolute;
+  animation: charm-float var(--dur, 9s) ease-in-out var(--delay, 0s) infinite alternate;
+}
+@media (min-width: 1024px) {
+  .charm-layer { left: 16rem; }
+}
+/* The page padding is 16px on phones, 24px on tablets: keep charms inside it. */
+@media (max-width: 1023px) {
+  .charm-size { width: 12px; height: 12px; }
+}
+@keyframes charm-float {
+  from { transform: translateY(0) rotate(var(--rot, 0deg)); }
+  to { transform: translateY(-14px) rotate(calc(var(--rot, 0deg) + 8deg)); }
+}
+.charm-wiggle {
+  display: inline-block;
+  transform-origin: 50% 80%;
+  transition: transform 220ms var(--ease-out-expo);
+}
+.charm-wiggle:hover {
+  transform: rotate(-10deg) scale(1.12);
+}
+@media (prefers-reduced-motion: reduce) {
+  .charm-float { animation: none; }
+  .charm-wiggle:hover { transform: none; }
 }

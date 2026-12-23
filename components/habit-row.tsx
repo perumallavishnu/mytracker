@@ -5,6 +5,7 @@ import type { Habit } from "@/lib/db/schema";
 import { db } from "@/lib/client/store";
 import { areaVar, logKey, type LogMap } from "@/lib/stats";
 import { Checkbox, Icon } from "./ui";
+import { charmBurst } from "./charms";
 
 export function HabitRow({ habit: h, date, logs, streak, compact }: { habit: Habit; date: string; logs: LogMap; streak?: number; compact?: boolean }) {
   const count = logs.get(logKey(h.id, date)) ?? 0;
@@ -17,7 +18,10 @@ export function HabitRow({ habit: h, date, logs, streak, compact }: { habit: Hab
       ) : (
         <button
           type="button"
-          onClick={() => set(count + 1)}
+          onClick={(e) => {
+            set(count + 1);
+            if (count + 1 === h.target) { const r = e.currentTarget.getBoundingClientRect(); charmBurst(r.left + r.width / 2, r.top + r.height / 2); }
+          }}
           onContextMenu={(e) => { e.preventDefault(); set(count - 1); }}
           className="relative size-[22px] shrink-0 cursor-pointer"
           aria-label={`${h.name}: ${count} of ${h.target}. Add one`}

@@ -259,7 +259,7 @@ function HabitEditor({ habit, onClose, count }: { habit: Habit | "new" | null; o
           <span className="label">Days</span>
           <div className="flex gap-1.5">
             {DOW.map((d, i) => (
-              <button key={i} type="button" aria-label={DOW_LONG[i]} aria-pressed={f.days.includes(i)} onClick={() => set("days", f.days.includes(i) ? f.days.filter((x) => x !== i) : [...f.days, i].sort())} className={clsx("size-10 rounded-full text-sm font-semibold cursor-pointer transition-colors", f.days.includes(i) ? "bg-accent text-white" : "bg-surface-3 text-ink-2 hover:text-ink")}>
+              <button key={i} type="button" aria-label={DOW_LONG[i]} aria-pressed={f.days.includes(i)} onClick={() => set("days", f.days.includes(i) ? f.days.filter((x) => x !== i) : [...f.days, i].sort())} className={clsx("size-10 rounded-full text-sm font-semibold cursor-pointer transition-colors", f.days.includes(i) ? "bg-accent text-on-accent" : "bg-surface-3 text-ink-2 hover:text-ink")}>
                 {d}
               </button>
             ))}

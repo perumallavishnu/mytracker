@@ -9,4 +9,6 @@
 - Scheduler: `lib/server/engine.ts` `tick()` must stay idempotent (conditional UPDATE claims), because several callers run it.
 - UI: tokens and component classes in `app/globals.css`; shared pieces in `components/ui.tsx`. Use lucide icons (no emoji), 150–250 ms transitions, and GSAP via `useGSAP` with a reduced-motion branch.
 - Design skills live in `.claude/skills/` (ui-ux-pro-max, impeccable, gsap-*, hairline-*).
+- Themes: `lib/client/themes.ts` (list + boot script) and `[data-theme=…]` blocks in `app/globals.css`; charms in `components/charms.tsx`. Use `text-on-accent` (not `text-white`) on `bg-accent`. Keep text contrast ≥ 4.5:1 in every theme.
+- Export/reset: `/api/export` (all rows), `/api/reset` (TRUNCATE progress tables, needs `{confirm:"RESET"}`); the workbook and board PNGs are built in the browser in `lib/client/export.ts` (exceljs and html-to-image load on demand). A new table must be added to both routes and to the workbook.
 - Check with `npx tsc --noEmit` and `npm run build`.

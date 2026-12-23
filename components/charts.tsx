@@ -216,7 +216,7 @@ export function StreakCalendar({ month, rate, today, threshold }: { month: strin
               className={clsx(
                 "aspect-square rounded-full grid place-items-center text-[12px] num font-medium transition-colors",
                 !inMonth && "opacity-30",
-                hit ? "bg-accent text-white" : r != null && r > 0 ? "bg-accent-soft text-ink" : "text-ink-3",
+                hit ? "bg-accent text-on-accent" : r != null && r > 0 ? "bg-accent-soft text-ink" : "text-ink-3",
                 d === today && !hit && "ring-1.5 ring-accent ring-inset",
               )}
               style={d === today ? { boxShadow: "inset 0 0 0 1.5px var(--accent)" } : undefined}

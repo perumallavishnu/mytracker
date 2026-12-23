@@ -141,7 +141,7 @@ function ReminderEditor({ reminder, onClose }: { reminder: Reminder | "new" | nu
         </div>
         {f.repeat === "weekly" && (
           <div className="flex gap-1.5">
-            {DOW.map((d, i) => <button key={d} type="button" aria-pressed={f.days.includes(i)} onClick={() => set("days", f.days.includes(i) ? f.days.filter((x) => x !== i) : [...f.days, i].sort())} className={clsx("h-9 px-3 rounded-lg text-sm font-medium cursor-pointer", f.days.includes(i) ? "bg-accent text-white" : "bg-surface-3 text-ink-2")}>{d}</button>)}
+            {DOW.map((d, i) => <button key={d} type="button" aria-pressed={f.days.includes(i)} onClick={() => set("days", f.days.includes(i) ? f.days.filter((x) => x !== i) : [...f.days, i].sort())} className={clsx("h-9 px-3 rounded-lg text-sm font-medium cursor-pointer", f.days.includes(i) ? "bg-accent text-on-accent" : "bg-surface-3 text-ink-2")}>{d}</button>)}
           </div>
         )}
         <div className="flex gap-6">

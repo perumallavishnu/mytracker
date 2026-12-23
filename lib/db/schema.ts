@@ -41,6 +41,7 @@ export const settings = pgTable("settings", {
   emailEnabled: boolean("email_enabled").default(true).notNull(),
   digestTime: text("digest_time").default("07:30").notNull(),
   digestEnabled: boolean("digest_enabled").default(true).notNull(),
+  theme: text("theme").default("").notNull(),
   targets: jsonb("targets").$type<Targets>().notNull(),
   lastDigestDate: text("last_digest_date"),
   updatedAt: ts("updated_at").defaultNow().notNull(),

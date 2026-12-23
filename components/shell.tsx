@@ -7,13 +7,15 @@ import clsx from "clsx";
 import { toast } from "sonner";
 import {
   LayoutDashboard, CheckCircle2, ListTodo, Timer as TimerIcon, GraduationCap, Target, HeartPulse, Shapes, BellRing, Compass,
-  Settings, Bell, Moon, Sun, Menu, X, Pause, Play, Square, Search, Plus, CornerDownLeft,
+  Settings, Bell, Menu, X, Pause, Play, Square, Search, Plus, CornerDownLeft, Palette, Check,
 } from "lucide-react";
 import { useStore, fetcher, db, uid, useStoreSnapshot, onSyncChange } from "@/lib/client/store";
 import { buildLogMap, xpTotals } from "@/lib/stats";
 import { today } from "@/lib/time";
 import { TimerProvider, useTimer, fmtClock, notify } from "./timer";
 import { Bar } from "./ui";
+import { CharmLayer, ThemeCharm, useThemeId } from "./charms";
+import { THEMES, themeOf, applyTheme, isThemeId, currentThemeId, type ThemeId } from "@/lib/client/themes";
 import type { Notification } from "@/lib/db/schema";
 
 const NAV = [
@@ -40,28 +42,78 @@ export function Logo({ size = 30 }: { size?: number }) {
   );
 }
 
+/** The current theme, and a setter that applies it now and saves it to your settings (synced across devices). */
 export function useTheme() {
-  const [dark, setDark] = useState(true);
-  useEffect(() => setDark(document.documentElement.classList.contains("dark")), []);
-  const toggle = () => {
-    const next = !dark;
-    setDark(next);
-    document.documentElement.classList.toggle("dark", next);
-    localStorage.setItem("lb.theme", next ? "dark" : "light");
+  const id = useThemeId();
+  const set = (next: ThemeId) => {
+    applyTheme(next);
+    void db.settings({ theme: next });
   };
-  return { dark, toggle };
+  return { id, theme: themeOf(id), set };
+}
+
+/** Swatch preview of a theme: background, card, accent and two charm colours. */
+export function ThemeSwatch({ id, size = 28 }: { id: ThemeId; size?: number }) {
+  const [bg, surface, accent, c1, c2] = themeOf(id).swatch;
+  return (
+    <span className="relative inline-block shrink-0 rounded-[9px] overflow-hidden border border-line" style={{ width: size, height: size, background: bg }} aria-hidden>
+      <span className="absolute rounded-[4px]" style={{ left: "18%", top: "18%", right: "18%", bottom: "38%", background: surface }} />
+      <span className="absolute rounded-full" style={{ left: "18%", bottom: "14%", width: "22%", height: "22%", background: accent }} />
+      <span className="absolute rounded-full" style={{ left: "44%", bottom: "14%", width: "18%", height: "18%", background: c1 }} />
+      <span className="absolute rounded-full" style={{ left: "66%", bottom: "14%", width: "16%", height: "16%", background: c2 }} />
+    </span>
+  );
+}
+
+function ThemeMenu() {
+  const { id, theme, set } = useTheme();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", esc); };
+  }, [open]);
+  return (
+    <div className="relative" ref={ref}>
+      <button className="btn btn-ghost w-full justify-start" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open}>
+        <Palette size={17} /> <span className="flex-1 text-left truncate">{theme.name}</span> <ThemeSwatch id={id} size={20} />
+      </button>
+      {open && (
+        <div role="menu" aria-label="Themes" className="absolute bottom-full left-0 right-0 mb-2 card p-1.5 shadow-lg z-40">
+          {THEMES.map((t) => (
+            <button key={t.id} role="menuitemradio" aria-checked={t.id === id} className={clsx("w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-left text-sm cursor-pointer row-hover", t.id === id && "bg-surface-2")} onClick={() => { set(t.id); setOpen(false); }}>
+              <ThemeSwatch id={t.id} size={24} />
+              <span className="flex-1 min-w-0 truncate font-medium">{t.name}</span>
+              {t.id === id && <Check size={14} className="text-accent" />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Follow the theme saved in settings (so a theme picked on one device appears on the others). */
+function useSyncedTheme(saved: string | undefined) {
+  useEffect(() => {
+    if (isThemeId(saved) && saved !== currentThemeId()) applyTheme(saved);
+  }, [saved]);
 }
 
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const path = usePathname();
   const { data } = useStore();
   const xp = useMemo(() => (data ? xpTotals(data, buildLogMap(data.logs), today()) : null), [data]);
-  const { dark, toggle } = useTheme();
   return (
     <nav className="flex flex-col h-full" aria-label="Main">
       <div className="flex items-center gap-2.5 px-5 h-16">
         <Logo />
         <span className="font-semibold text-[17px] tracking-tight">Lifeboard</span>
+        <ThemeCharm index={0} size={18} className="-ml-0.5 -mt-3" />
       </div>
       <ul className="flex-1 overflow-y-auto px-3 py-2 space-y-0.5">
         {NAV.map(({ href, label, icon: I }) => {
@@ -94,10 +146,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             <Bar value={xp.levelProgress} height={6} />
           </Link>
         )}
-        <button className="btn btn-ghost w-full justify-start" onClick={toggle}>
-          {dark ? <Sun size={17} /> : <Moon size={17} />}
-          {dark ? "Light theme" : "Dark theme"}
-        </button>
+        <ThemeMenu />
       </div>
     </nav>
   );
@@ -319,6 +368,8 @@ function Topbar({ onMenu, onCommand }: { onMenu: () => void; onCommand: () => vo
 
 export function AppShell({ children }: { children: ReactNode }) {
   useStoreSnapshot();
+  const { data: store } = useStore();
+  useSyncedTheme(store?.settings.theme);
   const [menu, setMenu] = useState(false);
   const [cmd, setCmd] = useState(false);
   const path = usePathname();
@@ -336,6 +387,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const fullBleed = path.startsWith("/board");
   return (
     <TimerProvider>
+      <CharmLayer />
       <div className="min-h-dvh lg:pl-64">
         <aside className="hidden lg:block fixed inset-y-0 left-0 w-64 bg-bg-2 border-r border-line z-30">
           <Sidebar />

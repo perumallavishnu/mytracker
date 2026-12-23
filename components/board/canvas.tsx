@@ -764,7 +764,7 @@ export function BoardCanvas({ initial, onChange, saving }: { initial: Item[]; on
           {SHAPES.map(({ kind, label, Icon, hint }) => (
             <button key={kind} role="menuitemradio" aria-checked={shapeKind === kind} className={clsx("w-full flex items-center gap-3 px-2.5 py-2 rounded-lg text-left cursor-pointer row-hover", shapeKind === kind && "bg-surface-2")}
               onClick={() => { setShapeKind(kind); setTool("shape"); setShapeMenu(false); }}>
-              <span className={clsx("size-8 grid place-items-center rounded-lg", shapeKind === kind ? "bg-accent text-white" : "bg-surface-2")}><Icon size={16} /></span>
+              <span className={clsx("size-8 grid place-items-center rounded-lg", shapeKind === kind ? "bg-accent text-on-accent" : "bg-surface-2")}><Icon size={16} /></span>
               <span className="min-w-0 flex-1"><span className="block text-sm font-medium">{label}</span><span className="block text-xs muted truncate">{hint}</span></span>
               <kbd className="chip h-5 text-[11px]">{kind === "rect" ? "R" : kind === "ellipse" ? "O" : "D"}</kbd>
             </button>
@@ -837,7 +837,54 @@ export function BoardCanvas({ initial, onChange, saving }: { initial: Item[]; on
   );
 }
 
-function ItemBody({ it, editing, onDraft, onDone, count }: { it: Item; editing: boolean; onDraft: (text: string, height?: number) => void; onDone: (text: string) => void; count?: number }) {
+/** The whole board laid out at 1:1 for exporting as an image: every item, no UI, no selection. */
+export const SNAPSHOT_PAD = 80;
+export function boardBounds(items: Item[]) {
+  return bbox(items, new Map(items.map((i) => [i.id, i])));
+}
+export function BoardSnapshot({ items, grid = true }: { items: Item[]; grid?: boolean }) {
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const b = bbox(items, byId) ?? { x: 0, y: 0, w: 600, h: 400 };
+  const ox = SNAPSHOT_PAD - b.x;
+  const oy = SNAPSHOT_PAD - b.y;
+  return (
+    <div style={{ position: "relative", width: b.w + SNAPSHOT_PAD * 2, height: b.h + SNAPSHOT_PAD * 2, background: "var(--bg)", backgroundImage: grid ? "radial-gradient(circle, var(--line-strong) 1.1px, transparent 0)" : undefined, backgroundSize: "24px 24px", backgroundPosition: `${ox % 24}px ${oy % 24}px`, overflow: "hidden", fontFamily: "var(--font-sans)", color: "var(--text)" }}>
+      <div style={{ position: "absolute", left: 0, top: 0, transform: `translate(${ox}px, ${oy}px)` }}>
+        {items.map((it) => {
+          if (it.type === "arrow") {
+            const g = arrowGeom(it, byId);
+            const color = INK[it.color] ?? INK.ink;
+            const ang = Math.atan2(g.p2.y - g.c.y, g.p2.x - g.c.x);
+            const ah = 13;
+            const head = `M${g.p2.x - ah * Math.cos(ang - 0.42)},${g.p2.y - ah * Math.sin(ang - 0.42)} L${g.p2.x},${g.p2.y} L${g.p2.x - ah * Math.cos(ang + 0.42)},${g.p2.y - ah * Math.sin(ang + 0.42)}`;
+            return (
+              <svg key={it.id} style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }} width={1} height={1}>
+                <path d={g.d} fill="none" stroke={color} strokeWidth={2.4} strokeLinecap="round" />
+                <path d={head} fill="none" stroke={color} strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            );
+          }
+          if (it.type === "draw") {
+            let d = "";
+            for (let k = 0; k < it.points.length; k += 2) d += `${k ? "L" : "M"}${it.points[k].toFixed(1)},${it.points[k + 1].toFixed(1)}`;
+            return (
+              <svg key={it.id} style={{ position: "absolute", left: it.x, top: it.y, overflow: "visible" }} width={it.w} height={it.h}>
+                <path d={d} fill="none" stroke={INK[it.color] ?? it.color} strokeWidth={it.width} strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            );
+          }
+          return (
+            <div key={it.id} style={{ position: "absolute", left: it.x, top: it.y, width: it.w, height: it.h, transform: it.rot ? `rotate(${it.rot}deg)` : undefined }}>
+              <ItemBody it={it} editing={false} onDraft={() => {}} onDone={() => {}} still />
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function ItemBody({ it, editing, onDraft, onDone, count, still }: { it: Item; editing: boolean; onDraft: (text: string, height?: number) => void; onDone: (text: string) => void; count?: number; still?: boolean }) {
   const ta = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (!editing) return;
@@ -875,13 +922,13 @@ function ItemBody({ it, editing, onDraft, onDone, count }: { it: Item; editing: 
       const fs = it.text.length > 120 ? 14 : it.text.length > 60 ? 16 : 19;
       return (
         <div className="size-full rounded-[6px] p-4 overflow-hidden relative" style={{ background: c.bg, color: c.fg, boxShadow: editing ? "0 0 0 2px var(--accent), 0 10px 22px -10px rgb(0 0 0 / .45)" : "0 1px 1px rgb(0 0 0 / .08), 0 10px 22px -10px rgb(0 0 0 / .45)" }}>
-          {editing ? editor(it.text, { padding: 16, fontSize: fs, lineHeight: 1.35, color: c.fg, fontWeight: 500 }, "placeholder:opacity-40 placeholder:text-current", true) : <p className="whitespace-pre-wrap break-words font-medium leading-[1.35]" style={{ fontSize: fs }}>{it.text || <span className="opacity-40">Double-tap to write</span>}</p>}
+          {editing ? editor(it.text, { padding: 16, fontSize: fs, lineHeight: 1.35, color: c.fg, fontWeight: 500 }, "placeholder:opacity-40 placeholder:text-current", true) : <p className="whitespace-pre-wrap break-words font-medium leading-[1.35]" style={{ fontSize: fs }}>{it.text || (still ? null : <span className="opacity-40">Double-tap to write</span>)}</p>}
         </div>
       );
     }
     case "text":
       return editing ? editor(it.text, { fontSize: it.size, lineHeight: 1.2, fontWeight: 600, color: INK[it.color ?? "ink"] }, "overflow-hidden", true) : (
-        <p className="whitespace-pre-wrap break-words font-semibold leading-[1.2] tracking-tight" style={{ fontSize: it.size, color: INK[it.color ?? "ink"] }}>{it.text || <span className="faint">Double-tap to type</span>}</p>
+        <p className="whitespace-pre-wrap break-words font-semibold leading-[1.2] tracking-tight" style={{ fontSize: it.size, color: INK[it.color ?? "ink"] }}>{it.text || (still ? null : <span className="faint">Double-tap to type</span>)}</p>
       );
     case "image":
       return (
@@ -902,7 +949,7 @@ function ItemBody({ it, editing, onDraft, onDone, count }: { it: Item; editing: 
           <div className="size-full rounded-[18px] relative" style={{ background: fill, border: `2px solid ${stroke}` }}>
             {editing ? editor(it.label ?? "", { padding: "10px 16px", height: SECTION_HEADER, fontSize: 15, fontWeight: 600, color: c }, "overflow-hidden whitespace-nowrap") : (
               <span className="absolute left-4 top-2.5 right-4 flex items-center gap-2 text-[15px] font-semibold truncate" style={{ color: c }}>
-                <span className="truncate">{it.label || <span className="opacity-50">Untitled section</span>}</span>
+                <span className="truncate">{it.label || (still ? null : <span className="opacity-50">Untitled section</span>)}</span>
                 {count != null && <span className="chip h-5 text-[11px] shrink-0">{count} inside</span>}
               </span>
             )}

@@ -18,7 +18,28 @@ Built with Next.js 16 (App Router), React 19, Tailwind v4, Drizzle ORM on **Neon
 | **Vision board** | Infinite canvas: notes, text, images (drop, paste or upload), stickers, drawn shapes (sections, circles, diamonds), bound arrows, freehand pen; zoom, pan, multi-select, undo. Double-tap (or double-click) a note, text or shape to write in it, or empty space for a new note. Sections carry what's inside them when moved; double-tap a section's header to rename it, or its body to add a note inside. Everything is saved to the database |
 | **Reminders** | One-off, daily, weekday, weekly and hourly reminders, delivered by in-app toast, desktop notification and email |
 | **Playbook** | A research-based weekday routine for a software engineer (adds blocks as reminders in one click) and a weekly review |
-| **Settings** | Profile, timezone, email and morning digest, targets, JSON export |
+| **Settings** | Profile, timezone, email and morning digest, targets, themes, export and reset |
+
+### Themes and charms
+
+Six themes, picked in Settings or from the sidebar, saved to your profile so every device follows:
+
+| Theme | Look |
+| --- | --- |
+| Midnight / Daylight | The original dark and light themes |
+| Strawberry milk | Pastel pink with hearts, bows and sparkles |
+| Lavender dream | Soft lilac with stars, moons and clouds |
+| Matcha garden | Sage and cream (cottagecore) with leaves and daisies |
+| Mocha night | A cosy dark palette after [Catppuccin Mocha](https://github.com/catppuccin/catppuccin), with cups, cats and paws |
+
+The four new themes use rounder corners and the Nunito font, small charms float in the page margins, and finishing a habit or a task releases a little burst of charms (skipped with reduced motion). Every theme keeps text contrast at WCAG AA (4.5:1) or better.
+
+### Export and reset
+
+**Settings → Your data**:
+
+- **Export to Excel + board image** downloads `Lifeboard export <date>.xlsx`: a *Dashboard* sheet (KPIs, life wheel, habit rates with data bars, weekly focus hours, study tracks, goals), one filterable sheet per section (habits, habit log, tasks, focus sessions, study topics, goals, milestones, health log, weekly reviews, reminders, reminder history) and a *Vision board* sheet. Each vision board is also downloaded as a PNG of the whole board at up to 3x resolution.
+- **Reset all progress** deletes every habit, log, task, session, topic, goal, health entry, reminder, review and board (one empty board is left). Your name, email, timezone, theme and targets stay. Choose *Export first* (the default; if the export fails nothing is deleted) or *Reset without exporting*, then type `RESET` to confirm.
 
 Press `⌘K` / `Ctrl K` anywhere for the command palette. The board has Figma-style shortcuts: `V H N T A P S I`, `R`/`O`/`D` for section, circle and diamond (drag to draw; hold `Shift` for equal sides), `Enter` to write in the selected item, `Space`-drag, `Ctrl`+scroll to zoom, `Ctrl Z/Y/D`, and `[`/`]` to change order.
 

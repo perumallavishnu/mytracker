@@ -1,4 +1,5 @@
 "use client";
+import { ThemeCharm, charmBurst } from "./charms";
 import { useEffect, useRef, useState, type ReactNode, type ComponentType } from "react";
 import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
@@ -202,7 +203,7 @@ export function Scale({ value, onChange, label, max = 5 }: { value: number | nul
           onClick={() => onChange(n)}
           className={clsx(
             "size-9 rounded-lg border text-sm font-medium num cursor-pointer transition-colors",
-            value != null && n <= value ? "bg-accent border-accent text-white" : "border-line bg-surface-2 text-ink-2 hover:border-line-strong",
+            value != null && n <= value ? "bg-accent border-accent text-on-accent" : "border-line bg-surface-2 text-ink-2 hover:border-line-strong",
           )}
         >
           {n}
@@ -225,7 +226,11 @@ export function Checkbox({ checked, onChange, label, color }: { checked: boolean
       style={checked && color ? { background: color, borderColor: color } : undefined}
       onClick={() => {
         onChange(!checked);
-        if (!checked && ref.current && !reduced()) gsap.fromTo(ref.current, { scale: 0.7 }, { scale: 1, duration: 0.45, ease: "back.out(3)" });
+        if (!checked && ref.current && !reduced()) {
+          gsap.fromTo(ref.current, { scale: 0.7 }, { scale: 1, duration: 0.45, ease: "back.out(3)" });
+          const r = ref.current.getBoundingClientRect();
+          charmBurst(r.left + r.width / 2, r.top + r.height / 2);
+        }
       }}
     >
       {checked && <Check size={14} strokeWidth={3} />}
@@ -283,7 +288,7 @@ export function PageHeader({ title, sub, actions, figure }: { title: string; sub
           </div>
         )}
         <div className="min-w-0">
-          <h1 className="text-[26px] leading-tight font-semibold">{title}</h1>
+          <h1 className="text-[26px] leading-tight font-semibold flex items-center gap-2">{title}<ThemeCharm index={title.length} size={22} className="-mt-3" /></h1>
           {sub && <p className="muted text-sm mt-1">{sub}</p>}
         </div>
       </div>

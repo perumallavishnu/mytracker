@@ -4,7 +4,10 @@ import { toast } from "sonner";
 import { Send, Download, LogOut, Check } from "lucide-react";
 import { useStore, db, send, clearStoreSnapshot } from "@/lib/client/store";
 import { Card, PageHeader, Field } from "@/components/ui";
-import { useTheme } from "@/components/shell";
+import { ExportButton, ResetButton } from "@/components/reset";
+import clsx from "clsx";
+import { useTheme, ThemeSwatch } from "@/components/shell";
+import { THEMES } from "@/lib/client/themes";
 import type { Settings, Targets } from "@/lib/db/schema";
 
 const TARGETS: { key: keyof Targets; label: string; step: number; unit: string }[] = [
@@ -19,7 +22,7 @@ const TARGETS: { key: keyof Targets; label: string; step: number; unit: string }
 
 export default function SettingsPage() {
   const { data } = useStore();
-  const { dark, toggle } = useTheme();
+  const { theme, set: setTheme } = useTheme();
   const [f, setF] = useState<Settings | null>(null);
   const [testing, setTesting] = useState(false);
   const zones = useMemo(() => (typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : ["UTC"]), []);
@@ -68,7 +71,18 @@ export default function SettingsPage() {
                 {f.timezone !== browserTz && <button className="btn" onClick={() => setF({ ...f, timezone: browserTz })}>Use {browserTz}</button>}
               </div>
             </Field>
-            <div className="field sm:col-span-2"><span className="label">Theme</span><button className="btn w-fit" onClick={toggle}>{dark ? "Switch to light" : "Switch to dark"}</button></div>
+            <div className="field sm:col-span-2">
+              <span className="label" id="theme-label">Theme</span>
+              <div role="radiogroup" aria-labelledby="theme-label" className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {THEMES.map((t) => (
+                  <button key={t.id} type="button" role="radio" aria-checked={theme.id === t.id} onClick={() => setTheme(t.id)}
+                    className={clsx("flex items-center gap-3 p-2.5 rounded-xl border text-left cursor-pointer transition-colors", theme.id === t.id ? "border-accent bg-accent-soft" : "border-line bg-surface-2 hover:border-line-strong")}>
+                    <ThemeSwatch id={t.id} size={38} />
+                    <span className="min-w-0"><span className="block text-sm font-semibold truncate">{t.name}</span><span className="block text-xs muted truncate">{t.blurb}</span></span>
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         </Card>
 
@@ -111,9 +125,12 @@ export default function SettingsPage() {
           </div>
         </Card>
 
-        <Card title="Data">
+        <Card title="Your data" className="lg:col-span-2">
+          <p className="text-sm muted mb-4">Export an Excel dashboard of everything you have tracked (a summary sheet, then one sheet per section) with a high-resolution image of each vision board. Reset clears all progress for a fresh start, with or without exporting first.</p>
           <div className="flex flex-wrap gap-2">
-            <button className="btn" onClick={exportData}><Download size={15} /> Export everything (JSON)</button>
+            <ExportButton />
+            <button className="btn btn-ghost" onClick={exportData}><Download size={15} /> Raw backup (JSON)</button>
+            <ResetButton />
             {data.env.auth && <button className="btn btn-ghost" onClick={async () => { clearStoreSnapshot(); await fetch("/api/auth/logout", { method: "POST" }); location.href = "/login"; }}><LogOut size={15} /> Sign out</button>}
           </div>
           {!data.env.auth && <p className="text-xs text-warn mt-3">No passcode set. Add <code className="num">APP_PASSWORD</code> in Vercel before sharing the URL. Anyone with the link could open this board.</p>}

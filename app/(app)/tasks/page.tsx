@@ -122,7 +122,7 @@ function TasksInner() {
       />
       <div className="flex flex-wrap items-center gap-2 mb-4">
         {["all", ...lists].map((l) => (
-          <button key={l} onClick={() => setList(l)} aria-pressed={list === l} className={clsx("chip h-8 px-3 cursor-pointer capitalize transition-colors", list === l && "!bg-accent !text-white")}>
+          <button key={l} onClick={() => setList(l)} aria-pressed={list === l} className={clsx("chip h-8 px-3 cursor-pointer capitalize transition-colors", list === l && "!bg-accent !text-on-accent")}>
             {l} <span className="num opacity-70">{(l === "all" ? data.tasks : data.tasks.filter((t) => t.list === l)).filter((t) => t.status !== "done").length}</span>
           </button>
         ))}
@@ -281,7 +281,7 @@ function TaskEditor({ task, onClose, lists, count, onStart }: { task: Task | "ne
           <span className="label">Timer length</span>
           <div className="flex flex-wrap gap-1.5">
             {DURATIONS.map((d) => (
-              <button key={d} type="button" aria-pressed={f.durationMin === d} onClick={() => set("durationMin", d)} className={clsx("h-9 px-3 rounded-lg text-sm num font-medium border cursor-pointer transition-colors", f.durationMin === d ? "bg-accent text-white border-accent" : "border-line bg-surface-2 hover:border-line-strong")}>{d}m</button>
+              <button key={d} type="button" aria-pressed={f.durationMin === d} onClick={() => set("durationMin", d)} className={clsx("h-9 px-3 rounded-lg text-sm num font-medium border cursor-pointer transition-colors", f.durationMin === d ? "bg-accent text-on-accent border-accent" : "border-line bg-surface-2 hover:border-line-strong")}>{d}m</button>
             ))}
             <input className="input num !w-20 !h-9" type="number" min={1} max={480} value={f.durationMin} onChange={(e) => set("durationMin", Math.max(1, Number(e.target.value) || 25))} aria-label="Custom minutes" />
           </div>
