@@ -88,19 +88,13 @@ Choose one provider:
 
 ### Making reminders fire on time
 
-The scheduler is one idempotent endpoint, `/api/cron/tick`. It can be called often and from several places without sending anything twice. Three callers keep it running:
+**With Resend (the default), there is nothing to set up.** Saving a reminder, a task with a reminder, a habit with a reminder time, or a habit check-in refreshes a plan of the emails due in the next 48 hours, and each one is booked with Resend's scheduled sending for its exact minute (`lib/server/planner.ts`, table `email_jobs`). Resend sends it at that time even if no tab is open and no cron runs. Editing, deleting, finishing a task, ticking off the habit, switching email off or resetting cancels the booked email. The scheduler (`/api/cron/tick`) refreshes the plan as well, so it always looks 48 hours ahead, and it never sends a booked email a second time.
 
-1. **Vercel Cron.** Runs daily (the Hobby plan allows one a day; see `vercel.json`) and sends the morning digest.
-2. **GitHub Actions (free, every 5 minutes).** This is what makes timed reminders punctual while the app is closed. The workflow is already in `.github/workflows/reminders.yml`. In GitHub, open the repository → Settings → Secrets and variables → Actions, then add two repository secrets:
-   - `APP_URL`: your Vercel address, e.g. `https://mytracker.vercel.app`
-   - `CRON_SECRET`: the same value as in Vercel
+The scheduler endpoint is idempotent and still runs from:
 
-   Then open the Actions tab and run **Reminders** once by hand to check that it succeeds. GitHub can delay scheduled runs by a few minutes when it's busy.
-3. **cron-job.org (optional backup, free).** Create a job with:
-   - URL: `https://your-app.vercel.app/api/cron/tick`
-   - Schedule: every 5 minutes
-   - Request header: `Authorization: Bearer <CRON_SECRET>`
-4. **Any open tab.** Each open tab calls the scheduler once a minute and shows in-app toasts and desktop notifications.
+1. **Vercel Cron**, daily (see `vercel.json`): the morning digest, and a plan refresh.
+2. **Any open tab**, once a minute: in-app toasts, desktop notifications, and a plan refresh.
+3. **Optional, needed only with SMTP instead of Resend:** call it every 5 minutes from the included GitHub Actions workflow (repository secrets `APP_URL` and `CRON_SECRET`) or from a free cron-job.org job (`POST https://your-app.vercel.app/api/cron/tick`, header `Authorization: Bearer <CRON_SECRET>`). GitHub may delay or skip 5-minute schedules on free repositories, so cron-job.org is more punctual.
 
 ## Project layout
 

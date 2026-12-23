@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
 import clsx from "clsx";
@@ -147,25 +147,35 @@ export function Radar({ axes, series, size = 420 }: { axes: { label: string; col
   );
 }
 
-/** Rows × days grid. Intensity 0..1 per cell. */
-export function Heatmap({ rows, days, value, color = "var(--accent)", onCell, todayKey }: { rows: { id: string; label: string }[]; days: string[]; value: (rowId: string, day: string) => number | null; color?: string; onCell?: (rowId: string, day: string) => void; todayKey?: string }) {
+/** Rows × days grid. Intensity 0..1 per cell; null = not scheduled (before the habit existed, a rest day, or the future).
+ *  Scrolls so today is in view, with the labels pinned on the left. */
+export function Heatmap({ rows, days, value, color = "var(--accent)", onCell, todayKey }: { rows: { id: string; label: string; color?: string }[]; days: string[]; value: (rowId: string, day: string) => number | null; color?: string; onCell?: (rowId: string, day: string) => void; todayKey?: string }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    const cell = el?.querySelector<HTMLElement>("[data-today]");
+    if (!el || !cell) return;
+    // Put today near the right edge, leaving room for two later days.
+    el.scrollLeft = Math.max(0, cell.offsetLeft + cell.offsetWidth * 3 - el.clientWidth);
+  }, [todayKey, days.length]);
   return (
-    <div className="overflow-x-auto -mx-1 px-1">
+    <div ref={scroller} className="overflow-x-auto pb-1">
       <table className="border-separate" style={{ borderSpacing: 3 }}>
         <thead>
           <tr>
-            <th />
+            <th className="sticky left-0 z-10 bg-surface" />
             {days.map((d) => (
-              <th key={d} className={clsx("text-[10px] font-medium num w-[18px]", d === todayKey ? "text-accent" : "faint")}>{Number(d.slice(8))}</th>
+              <th key={d} {...(d === todayKey ? { "data-today": "" } : {})} className={clsx("text-[10px] num w-[18px]", d === todayKey ? "text-accent font-bold" : "faint font-medium")}>{Number(d.slice(8))}</th>
             ))}
           </tr>
         </thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.id}>
-              <th scope="row" className="text-left text-xs font-medium muted pr-3 whitespace-nowrap max-w-40 truncate">{r.label}</th>
+              <th scope="row" className="sticky left-0 z-10 bg-surface text-left text-xs font-medium muted pr-3 whitespace-nowrap max-w-40 truncate">{r.label}</th>
               {days.map((d) => {
                 const v = value(r.id, d);
+                const c = r.color ?? color;
                 return (
                   <td key={d} className="p-0">
                     <button
@@ -173,10 +183,10 @@ export function Heatmap({ rows, days, value, color = "var(--accent)", onCell, to
                       disabled={v == null || !onCell}
                       onClick={() => onCell?.(r.id, d)}
                       title={`${r.label} · ${d}${v == null ? " · not scheduled" : ` · ${Math.round(v * 100)}%`}`}
-                      className={clsx("block size-[18px] rounded-[5px] transition-transform enabled:hover:scale-110 enabled:cursor-pointer", d === todayKey && "ring-1 ring-accent ring-offset-1 ring-offset-surface")}
+                      aria-label={`${r.label}, ${d}${v == null ? ", not scheduled" : `, ${Math.round(v * 100)}% done`}`}
+                      className={clsx("block size-[18px] rounded-[5px] transition-[transform,background-color] duration-200 enabled:hover:scale-110 enabled:cursor-pointer", d === todayKey && "ring-1 ring-accent ring-offset-1 ring-offset-surface")}
                       style={{
-                        background: v == null ? "transparent" : v === 0 ? "var(--surface-3)" : `color-mix(in srgb, ${color} ${Math.round(25 + v * 75)}%, var(--surface-3))`,
-                        border: v == null ? "1px dashed var(--line)" : undefined,
+                        background: v == null ? "color-mix(in srgb, var(--surface-3) 35%, transparent)" : v === 0 ? "var(--surface-3)" : `color-mix(in srgb, ${c} ${Math.round(30 + v * 70)}%, var(--surface-3))`,
                       }}
                     />
                   </td>
@@ -216,10 +226,13 @@ export function StreakCalendar({ month, rate, today, threshold }: { month: strin
               className={clsx(
                 "aspect-square rounded-full grid place-items-center text-[12px] num font-medium transition-colors",
                 !inMonth && "opacity-30",
-                hit ? "bg-accent text-on-accent" : r != null && r > 0 ? "bg-accent-soft text-ink" : "text-ink-3",
-                d === today && !hit && "ring-1.5 ring-accent ring-inset",
+                hit ? "bg-accent text-on-accent" : r != null && r > 0 ? "text-ink" : "text-ink-3",
               )}
-              style={d === today ? { boxShadow: "inset 0 0 0 1.5px var(--accent)" } : undefined}
+              style={{
+                // Partial days fill in proportion to how much was done.
+                background: !hit && r != null && r > 0 ? `color-mix(in srgb, var(--accent) ${Math.round(14 + (r / threshold) * 36)}%, transparent)` : undefined,
+                boxShadow: d === today ? "inset 0 0 0 1.5px var(--accent)" : undefined,
+              }}
             >
               {Number(d.slice(8))}
             </div>

@@ -91,7 +91,7 @@ export default function Today() {
   ].sort((a, b) => a.at.localeCompare(b.at)).slice(0, 6);
 
   const yearGoals = data.goals.filter((g) => g.status !== "paused").slice(0, 4);
-  const heatRows = calc.active.slice(0, 8).map((h) => ({ id: h.id, label: h.name }));
+  const heatRows = calc.active.map((h) => ({ id: h.id, label: h.name, color: areaVar(h.area) }));
   const days = monthDays(month);
   const rings: { area: "fitness" | "study" | "sleep" | "mind"; label: string }[] = [
     { area: "fitness", label: "Fitness" },
@@ -212,7 +212,8 @@ export default function Today() {
           <StreakCalendar month={month} today={today} threshold={STREAK_THRESHOLD} rate={(d) => { const c = dayCompletion(calc.active, d, logs); return c.total ? c.rate : null; }} />
           <div className="flex gap-4 mt-3 text-xs muted">
             <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-accent" /> Streak day</span>
-            <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-accent-soft" /> Partial</span>
+            <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full" style={{ background: "color-mix(in srgb, var(--accent) 32%, transparent)" }} /> Partial (deeper = closer)</span>
+            <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full" style={{ boxShadow: "inset 0 0 0 1.5px var(--accent)" }} /> Today</span>
           </div>
         </Card>
 

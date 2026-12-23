@@ -1,3 +1,4 @@
+import { replanSoon } from "@/lib/server/planner";
 import { sql, getTableName } from "drizzle-orm";
 import { getDb, schema as s } from "@/lib/db";
 import { ensureSettings } from "@/lib/server/seed";
@@ -22,6 +23,7 @@ export async function POST(req: Request) {
     await db.execute(sql.raw(`TRUNCATE ${tables}`));
     // A fresh, empty board so the vision board opens ready to use.
     await db.insert(s.boards).values({ id: crypto.randomUUID(), name: "My vision board", doc: { items: [] } });
+    replanSoon(db, "reset"); // cancels emails booked for deleted reminders
     return json({ ok: true });
   } catch (e) {
     return fail(e);

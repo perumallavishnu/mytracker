@@ -2,9 +2,10 @@ import "server-only";
 import { and, eq, gte, isNotNull, isNull, lte, ne, or, sql, inArray } from "drizzle-orm";
 import type { DB } from "@/lib/db";
 import * as s from "@/lib/db/schema";
-import { localDate, nextFire, zonedParts, minutesOf, addDays } from "@/lib/time";
+import { localDate, nextFire, zonedParts, zonedToUtc, minutesOf, addDays } from "@/lib/time";
 import { sendMail } from "./email";
 import { ensureSettings } from "./seed";
+import { planEmails, isBooked, slotOf, taskBody, HABIT_BODY } from "./planner";
 
 const STALE_MS = 3 * 60 * 60 * 1000; // don't send reminders that are more than 3 h late
 const MAX_EMAIL_ATTEMPTS = 5; // a queued email is retried on the next ticks, then marked failed
@@ -12,7 +13,7 @@ const EMAIL_RETRY_WINDOW_MS = 6 * 60 * 60 * 1000; // stop retrying emails older 
 const RETRY_GAP_MS = 60 * 1000; // wait at least a minute between attempts at the same email
 const SEND_LEASE_MS = 2 * 60 * 1000; // a "sending" claim older than this was abandoned and may be retried
 
-type Fired = { title: string; body: string; href?: string | null; kind: string; browser?: boolean };
+type Fired = { title: string; body: string; href?: string | null; kind: string; browser?: boolean; slot?: string };
 
 /** Where reminder emails go: the address in Settings, else the REMINDER_EMAIL env var. */
 export const reminderRecipient = (settings: s.Settings) => settings.email.trim() || process.env.REMINDER_EMAIL?.trim() || "";
@@ -49,7 +50,7 @@ export async function tick(db: DB, opts: { forceDigest?: boolean } = {}) {
       .where(and(eq(s.reminders.id, r.id), eq(s.reminders.nextAt, r.nextAt)))
       .returning({ id: s.reminders.id });
     if (!claimed.length || late) continue;
-    fired.push({ title: r.title, body: r.body, href: r.href, kind: "reminder", browser: r.browser });
+    fired.push({ title: r.title, body: r.body, href: r.href, kind: "reminder", browser: r.browser, slot: slotOf("reminder", r.id, new Date(r.nextAt)) });
   }
 
   // 2. Tasks: remind N minutes before they are due
@@ -67,13 +68,12 @@ export async function tick(db: DB, opts: { forceDigest?: boolean } = {}) {
       .where(and(eq(s.tasks.id, t.id), isNull(s.tasks.remindedAt)))
       .returning({ id: s.tasks.id });
     if (!claimed.length || now.getTime() - dueAt > STALE_MS) continue;
-    const mins = Math.round((dueAt - now.getTime()) / 60000);
-    const when = mins > 0 ? `Due in ${mins} min` : mins === 0 ? "Due now" : `Overdue by ${-mins} min`;
     fired.push({
       title: t.title,
-      body: `${when}. Timer set for ${t.durationMin} min${t.checklist.length ? ` · ${t.checklist.filter((c) => !c.done).length} steps left` : ""}.`,
+      body: taskBody(t, Math.round((dueAt - now.getTime()) / 60000)),
       href: `/tasks?focus=${t.id}`,
       kind: "task",
+      slot: slotOf("task", t.id, new Date(fireAt)),
     });
   }
 
@@ -100,7 +100,7 @@ export async function tick(db: DB, opts: { forceDigest?: boolean } = {}) {
         .where(and(eq(s.habits.id, h.id), sql`${s.habits.lastRemindedDate} is distinct from ${local.date}`))
         .returning({ id: s.habits.id });
       if (!claimed.length || done) continue;
-      fired.push({ title: h.name, body: "Still open for today. Keep the streak alive.", href: "/habits", kind: "habit" });
+      fired.push({ title: h.name, body: HABIT_BODY, href: "/habits", kind: "habit", slot: slotOf("habit", h.id, zonedToUtc(local.date, h.reminderTime!, tz)) });
     }
   }
 
@@ -125,6 +125,8 @@ export async function tick(db: DB, opts: { forceDigest?: boolean } = {}) {
   const to = reminderRecipient(settings);
   const wantEmail = settings.emailEnabled && Boolean(to);
   for (const f of fired) {
+    // Emails booked ahead with Resend go out on their own at the exact time; don't send twice.
+    const booked = wantEmail && f.slot ? await isBooked(db, f.slot) : false;
     await db.insert(s.notifications).values({
       id: crypto.randomUUID(),
       title: f.title,
@@ -132,7 +134,8 @@ export async function tick(db: DB, opts: { forceDigest?: boolean } = {}) {
       kind: f.kind,
       href: f.href ?? null,
       read: f.browser === false,
-      emailStatus: wantEmail ? "pending" : "none",
+      emailStatus: booked ? "sent" : wantEmail ? "pending" : "none",
+      emailed: booked,
     });
   }
 
@@ -142,7 +145,16 @@ export async function tick(db: DB, opts: { forceDigest?: boolean } = {}) {
   // Keep the inbox small
   await db.delete(s.notifications).where(lte(s.notifications.createdAt, new Date(now.getTime() - 30 * 86400000).toISOString()));
 
-  return { fired: fired.length, digest, emails, at: nowIso };
+  // 7. Book upcoming reminder emails ahead, so they arrive on time with the app closed.
+  let planned: Awaited<ReturnType<typeof planEmails>> | { error: string };
+  try {
+    planned = await planEmails(db, now);
+  } catch (e) {
+    planned = { error: e instanceof Error ? e.message : String(e) };
+    console.error("[tick] planning emails failed", e);
+  }
+
+  return { fired: fired.length, digest, emails, planned, at: nowIso };
 }
 
 /**

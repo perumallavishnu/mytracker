@@ -1,3 +1,4 @@
+import { replanSoon } from "@/lib/server/planner";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { registry, pick } from "@/lib/server/crud";
@@ -18,6 +19,7 @@ export async function PATCH(req: Request, ctx: RouteContext<"/api/data/[resource
     const row = rows[0] as Record<string, unknown> | undefined;
     if (!row) return json({ error: "Not found" }, 404);
     if (entry.after) await entry.after(db, row, (await ensureSettings(db)).timezone);
+    replanSoon(db, resource);
     return json(row);
   } catch (e) {
     return fail(e);
@@ -31,6 +33,7 @@ export async function DELETE(_req: Request, ctx: RouteContext<"/api/data/[resour
   try {
     const db = await getDb();
     await db.delete(entry.table).where(eq(entry.pk, key(entry, id)));
+    replanSoon(db, resource);
     return json({ ok: true });
   } catch (e) {
     return fail(e);

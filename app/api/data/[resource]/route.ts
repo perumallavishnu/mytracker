@@ -1,3 +1,4 @@
+import { replanSoon } from "@/lib/server/planner";
 import { getDb } from "@/lib/db";
 import { registry, pick } from "@/lib/server/crud";
 import { ensureSettings } from "@/lib/server/seed";
@@ -23,6 +24,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/data/[resource]
       const settings = await ensureSettings(db);
       await entry.after(db, row, settings.timezone);
     }
+    replanSoon(db, resource);
     return json(row, 201);
   } catch (e) {
     return fail(e);

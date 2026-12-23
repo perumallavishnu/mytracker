@@ -1,3 +1,4 @@
+import { replanSoon } from "@/lib/server/planner";
 import { and, eq } from "drizzle-orm";
 import { getDb, schema as s } from "@/lib/db";
 import { json, fail } from "@/lib/server/http";
@@ -16,6 +17,7 @@ export async function POST(req: Request) {
         .values({ habitId, date, count })
         .onConflictDoUpdate({ target: [s.habitLogs.habitId, s.habitLogs.date], set: { count } });
     }
+    replanSoon(db, "habits");
     return json({ ok: true });
   } catch (e) {
     return fail(e);

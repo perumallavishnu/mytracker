@@ -233,6 +233,27 @@ export const notifications = pgTable(
   (t) => [index("notifications_created_idx").on(t.createdAt), index("notifications_email_idx").on(t.emailStatus)],
 );
 
+/**
+ * Reminder emails booked ahead with the email provider (Resend scheduled sending), so they
+ * arrive on time even when no browser tab or cron job is running.
+ * slot = kind:sourceId:fireAt (one firing); id = slot:contentHash (a changed title or body re-books).
+ */
+export const emailJobs = pgTable(
+  "email_jobs",
+  {
+    id: text("id").primaryKey(),
+    slot: text("slot").notNull(),
+    fireAt: ts("fire_at").notNull(),
+    /** booking: claimed, call in flight · scheduled: booked with the provider · canceling · canceled · failed */
+    status: text("status").$type<"booking" | "scheduled" | "canceling" | "canceled" | "failed">().default("booking").notNull(),
+    providerId: text("provider_id"),
+    error: text("error"),
+    createdAt: created(),
+  },
+  (t) => [index("email_jobs_slot_idx").on(t.slot), index("email_jobs_status_idx").on(t.status, t.fireAt)],
+);
+export type EmailJob = typeof emailJobs.$inferSelect;
+
 export const reviews = pgTable("reviews", {
   date: date("date", { mode: "string" }).primaryKey(),
   wins: text("wins").default("").notNull(),

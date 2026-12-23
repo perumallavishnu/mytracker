@@ -22,6 +22,13 @@
       "when": 1798012032122,
       "tag": "0002_theme",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798013782805,
+      "tag": "0003_email_jobs",
+      "breakpoints": true
     }
   ]
 }
